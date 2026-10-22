@@ -1,0 +1,52 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+/* Brand palette from the Rapha Medical Services logo: a vivid crimson for primary actions,
+   with the logo's teal as a secondary accent and a warm off-white canvas. */
+@theme {
+  --color-brand-50: #fff1f2;
+  --color-brand-100: #ffe1e4;
+  --color-brand-200: #ffc8ce;
+  --color-brand-300: #ffa0aa;
+  --color-brand-400: #f86577;
+  --color-brand-500: #ec3349;
+  --color-brand-600: #d0142f;
+  --color-brand-700: #ae0e26;
+  --color-brand-800: #8f1024;
+  --color-brand-900: #781223;
+  --color-brand-950: #43040f;
+
+  --color-accent-50: #effafa;
+  --color-accent-100: #d5f1f1;
+  --color-accent-200: #aee3e4;
+  --color-accent-500: #1b9aa3;
+  --color-accent-600: #127c86;
+  --color-accent-700: #13636c;
+
+  --color-canvas: #faf7f7;
+}
+
+/* Printing a bill: only the bill sheet is printed, with or without its letterhead template. */
+@media print {
+  /* The sheet is exactly A4 with its own margins, so print it edge to edge at the same geometry. */
+  @page {
+    size: A4;
+    margin: 0;
+  }
+  body:has(> .print-root) > :not(.print-root) {
+    display: none !important;
+  }
+  /* "Without template": hide the letterhead but keep its space for pre-printed paper. */
+  .print-root[data-print="plain"] .bill-template {
+    visibility: hidden;
+  }
+  /* Keep borders and logo colours when printing with the template. */
+  .print-root {
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+}
