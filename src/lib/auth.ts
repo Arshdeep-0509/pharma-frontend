@@ -40,6 +40,9 @@ export const canManageUsers = (u: User) => u.role === "developer" || u.role === 
 /** Bill deletion is limited to admins and developers (enforced by the API too). */
 export const canDeleteBills = (u: User) => u.role === "developer" || u.role === "admin";
 
+/** Deleting medicines from stock is limited to admins and developers (enforced by the API too). */
+export const canDeleteMedicines = (u: User) => u.role === "developer" || u.role === "admin";
+
 export function creatableRoles(u: User): ("admin" | "user")[] {
   if (u.role === "developer") return ["admin", "user"];
   if (u.role === "admin") return u.canCreateAdmins ? ["admin", "user"] : ["user"];

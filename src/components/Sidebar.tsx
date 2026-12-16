@@ -20,9 +20,20 @@ const nav = [
     icon: "M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4",
   },
   {
+    href: "/stock-history",
+    label: "Stock History",
+    icon: "M12 7v5l3 2M21 12a9 9 0 11-18 0 9 9 0 0118 0z",
+    managersOnly: true,
+  },
+  {
     href: "/billing",
     label: "Billing",
     icon: "M9 7h6M9 11h6M9 15h4M6 3h12v18l-3-2-3 2-3-2-3 2V3z",
+  },
+  {
+    href: "/lab-reports",
+    label: "Lab Reports",
+    icon: "M9 3h6M10 3v6l-5 9a2 2 0 001.8 3h10.4a2 2 0 001.8-3l-5-9V3M7.5 15h9",
   },
   {
     href: "/users",
@@ -71,7 +82,7 @@ export default function Sidebar() {
     <nav className="flex flex-col gap-1 px-3 py-4">
       <p className="px-3 pb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Menu</p>
       {items.map((item) => {
-        const active = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
+        const active = item.href === "/" ? pathname === "/" : pathname === item.href || pathname.startsWith(`${item.href}/`);
         return (
           <Link
             key={item.href}

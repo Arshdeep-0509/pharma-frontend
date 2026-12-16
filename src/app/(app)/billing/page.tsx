@@ -4,7 +4,9 @@ import Image from "next/image";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { useCurrentUser } from "@/components/AuthProvider";
+import BillChargesPanel from "@/components/BillChargesPanel";
 import { useInventory } from "@/components/InventoryProvider";
+import Pagination from "@/components/Pagination";
 import { Icon } from "@/components/Sidebar";
 import { billsApi } from "@/lib/api";
 import { canDeleteBills } from "@/lib/auth";
@@ -13,7 +15,9 @@ import { downloadBillCsv, downloadBillPdf } from "@/lib/billExport";
 import { business } from "@/lib/business";
 import {
   Bill,
+  BillCharge,
   Gender,
+  Paged,
   PAYMENT_MODES,
   PaymentMode,
   daysUntil,
@@ -23,9 +27,20 @@ import {
 } from "@/lib/medicines";
 
 type CartLine = { medicineId: number; quantity: number };
+/** A charge in the current bill; `key` only identifies the row on screen. */
+type ChargeLine = BillCharge & { key: number };
 
-type PatientForm = { name: string; age: string; gender: Gender | ""; doctor: string; paymentMode: PaymentMode };
-const emptyPatient: PatientForm = { name: "", age: "", gender: "", doctor: "", paymentMode: "Cash" };
+type PatientForm = {
+  name: string;
+  age: string;
+  gender: Gender | "";
+  doctor: string;
+  phone: string;
+  address: string;
+  paymentMode: PaymentMode;
+};
+const emptyPatient: PatientForm = { name: "", age: "", gender: "", doctor: "", phone: "", address: "", paymentMode: "Cash" };
+let chargeKey = 0;
 
 const field =
   "w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand-500";
@@ -36,18 +51,42 @@ export default function BillingPage() {
   const [query, setQuery] = useState("");
   const debouncedQuery = useDebouncedValue(query);
   const [cart, setCart] = useState<CartLine[]>([]);
+  const [charges, setCharges] = useState<ChargeLine[]>([]);
+  const addCharge = (c: BillCharge) => setCharges((cs) => [...cs, { ...c, key: ++chargeKey }]);
+  const updateCharge = (key: number, patch: Partial<BillCharge>) =>
+    setCharges((cs) => cs.map((c) => (c.key === key ? { ...c, ...patch } : c)));
+  const removeCharge = (key: number) => setCharges((cs) => cs.filter((c) => c.key !== key));
+  const chargesTotal = charges.reduce((s, c) => s + c.price * c.quantity, 0);
   const [patient, setPatient] = useState<PatientForm>(emptyPatient);
   const setP = (patch: Partial<PatientForm>) => setPatient((p) => ({ ...p, ...patch }));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<Bill | null>(null);
-  const [recent, setRecent] = useState<Bill[]>([]);
+  const [bills, setBills] = useState<Paged<Bill> | null>(null);
+  const [billsError, setBillsError] = useState<string | null>(null);
+  const [billQuery, setBillQuery] = useState("");
+  const billSearch = useDebouncedValue(billQuery).trim();
+  const [billPage, setBillPage] = useState(1);
+  const [billsVersion, setBillsVersion] = useState(0); // bumped to reload the list
   const [deleting, setDeleting] = useState<Bill | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
-    billsApi.list().then(setRecent, () => {});
-  }, []);
+    let stale = false; // ignore a slow response once the search or page has moved on
+    billsApi.list({ q: billSearch, page: billPage }).then(
+      (result) => {
+        if (stale) return;
+        setBills(result);
+        setBillsError(null);
+      },
+      (e) => {
+        if (!stale) setBillsError((e as Error).message);
+      },
+    );
+    return () => {
+      stale = true;
+    };
+  }, [billSearch, billPage, billsVersion]);
 
   const byId = useMemo(() => new Map(medicines.map((m) => [m.id, m])), [medicines]);
 
@@ -96,12 +135,19 @@ export default function BillingPage() {
         patientAge: patient.age ? Number(patient.age) : undefined,
         patientGender: patient.gender || undefined,
         doctorName: patient.doctor.trim() || undefined,
+        patientPhone: patient.phone.trim() || undefined,
+        patientAddress: patient.address.trim() || undefined,
         paymentMode: patient.paymentMode,
         items: lines.map((l) => ({ medicineId: l.medicineId, quantity: l.quantity })),
+        charges: charges.map((c) => ({ category: c.category, description: c.description, price: c.price, quantity: c.quantity })),
       });
-      setRecent((r) => [bill, ...r].slice(0, 20));
+      // Back to the first page without a search, where the new bill is on top.
+      setBillQuery("");
+      setBillPage(1);
+      setBillsVersion((v) => v + 1);
       setReceipt(bill);
       setCart([]);
+      setCharges([]);
       setPatient(emptyPatient);
     } catch (e) {
       setError((e as Error).message);
@@ -217,6 +263,19 @@ export default function BillingPage() {
                 </option>
               ))}
             </select>
+            <input
+              value={patient.phone}
+              onChange={(e) => setP({ phone: e.target.value })}
+              placeholder="Phone number"
+              inputMode="tel"
+              className={field}
+            />
+            <input
+              value={patient.address}
+              onChange={(e) => setP({ address: e.target.value })}
+              placeholder="Address"
+              className={field}
+            />
           </div>
           <ul className="flex-1 divide-y divide-slate-100 border-y border-slate-100">
             {lines.map((l) => (
@@ -266,21 +325,64 @@ export default function BillingPage() {
                 </div>
               </li>
             ))}
-            {lines.length === 0 && (
-              <li className="px-4 py-10 text-center text-sm text-slate-500">Add medicines from the list</li>
+            {charges.map((c) => (
+              <li key={c.key} className="px-4 py-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium text-slate-900">{c.description}</p>
+                    <p className="text-xs text-slate-500">{c.category}</p>
+                  </div>
+                  <button
+                    onClick={() => removeCharge(c.key)}
+                    aria-label={`Remove ${c.description}`}
+                    className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600"
+                  >
+                    <Icon d="M6 6l12 12M18 6L6 18" className="h-4 w-4" />
+                  </button>
+                </div>
+                <div className="mt-2 flex items-center justify-between gap-2">
+                  <label className="flex items-center gap-1.5 text-xs text-slate-500">
+                    {c.category === "Room" ? "Days" : "Qty"}
+                    <input
+                      type="number"
+                      min={1}
+                      value={c.quantity}
+                      onChange={(e) => updateCharge(c.key, { quantity: Math.max(1, Math.floor(Number(e.target.value)) || 1) })}
+                      className="w-14 rounded-md border border-slate-300 py-1 text-center text-sm tabular-nums outline-none"
+                    />
+                  </label>
+                  <label className="flex items-center gap-1.5 text-xs text-slate-500">
+                    ₹
+                    <input
+                      type="number"
+                      min={0}
+                      value={c.price}
+                      onChange={(e) => updateCharge(c.key, { price: Math.max(0, Number(e.target.value) || 0) })}
+                      className="w-24 rounded-md border border-slate-300 px-2 py-1 text-right text-sm tabular-nums outline-none"
+                      aria-label={`${c.description} amount`}
+                    />
+                  </label>
+                  <span className="text-sm font-medium tabular-nums text-slate-900">{formatPrice(c.price * c.quantity)}</span>
+                </div>
+              </li>
+            ))}
+            {lines.length === 0 && charges.length === 0 && (
+              <li className="px-4 py-10 text-center text-sm text-slate-500">
+                Add medicines from the list, or consultation, lab and hospital charges below
+              </li>
             )}
           </ul>
           <div className="space-y-3 p-4">
             <div className="flex items-center justify-between">
               <span className="text-sm text-slate-600">
-                Total ({units} units)
+                Total ({units} units{charges.length ? `, ${charges.length} charge${charges.length === 1 ? "" : "s"}` : ""})
               </span>
-              <span className="text-xl font-semibold tabular-nums text-slate-900">{formatPrice(total)}</span>
+              <span className="text-xl font-semibold tabular-nums text-slate-900">{formatPrice(total + chargesTotal)}</span>
             </div>
             {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
             <button
               onClick={checkout}
-              disabled={busy || lines.length === 0}
+              disabled={busy || (lines.length === 0 && charges.length === 0)}
               className="w-full rounded-lg bg-linear-to-b from-brand-500 to-brand-600 shadow-md shadow-brand-600/25 px-4 py-2.5 text-sm font-medium text-white hover:from-brand-600 hover:to-brand-700 disabled:opacity-50"
             >
               {busy ? "Completing…" : "Complete bill"}
@@ -289,11 +391,26 @@ export default function BillingPage() {
         </section>
       </div>
 
-      {/* Recent bills */}
+      <BillChargesPanel onAdd={addCharge} />
+
+      {/* All bills */}
       <section className="mt-6 rounded-2xl border border-slate-200/80 bg-white shadow-sm">
-        <header className="border-b border-slate-100 px-5 py-4">
-          <h2 className="font-semibold text-slate-900">Recent bills</h2>
+        <header className="flex flex-col gap-3 border-b border-slate-100 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+          <h2 className="font-semibold text-slate-900">Bills</h2>
+          <input
+            value={billQuery}
+            onChange={(e) => {
+              setBillQuery(e.target.value);
+              setBillPage(1);
+            }}
+            aria-label="Search bills"
+            placeholder="Search by bill no., patient, phone or doctor"
+            className={`${field} sm:max-w-sm`}
+          />
         </header>
+        {billsError && (
+          <p className="m-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">Couldn&apos;t load bills: {billsError}</p>
+        )}
         {notice && (
           <div className="flex items-start justify-between gap-3 border-b border-emerald-100 bg-emerald-50 px-5 py-3 text-sm text-emerald-800">
             <span>{notice}</span>
@@ -315,12 +432,12 @@ export default function BillingPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {recent.map((b) => (
+              {bills?.items.map((b) => (
                 <tr key={b.id} className="hover:bg-slate-50">
                   <td className="whitespace-nowrap px-4 py-3 font-mono text-xs text-slate-700">{formatBillNo(b.id)}</td>
                   <td className="whitespace-nowrap px-4 py-3 text-slate-600">{new Date(b.createdAt).toLocaleString("en-IN")}</td>
                   <td className="whitespace-nowrap px-4 py-3 text-slate-700">{b.customerName ?? "—"}</td>
-                  <td className="px-4 py-3 text-right tabular-nums text-slate-700">{b.items.length}</td>
+                  <td className="px-4 py-3 text-right tabular-nums text-slate-700">{b.items.length + (b.charges?.length ?? 0)}</td>
                   <td className="whitespace-nowrap px-4 py-3 text-right font-medium tabular-nums text-slate-900">
                     {formatPrice(b.total)}
                   </td>
@@ -342,14 +459,24 @@ export default function BillingPage() {
                   </td>
                 </tr>
               ))}
-              {recent.length === 0 && (
+              {bills?.items.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="px-4 py-10 text-center text-slate-500">No bills yet</td>
+                  <td colSpan={6} className="px-4 py-10 text-center text-slate-500">
+                    {billSearch ? "No bills match your search." : "No bills yet"}
+                  </td>
+                </tr>
+              )}
+              {bills === null && !billsError && (
+                <tr>
+                  <td colSpan={6} className="px-4 py-10 text-center text-slate-400">Loading…</td>
                 </tr>
               )}
             </tbody>
           </table>
         </div>
+        {bills && (
+          <Pagination page={bills.page} pageSize={bills.pageSize} total={bills.total} onChange={setBillPage} />
+        )}
       </section>
 
       {receipt && <Receipt bill={receipt} onClose={() => setReceipt(null)} />}
@@ -360,7 +487,7 @@ export default function BillingPage() {
           onCancel={() => setDeleting(null)}
           onConfirm={async (restock) => {
             const result = await deleteBill(deleting.id, restock);
-            setRecent((r) => r.filter((x) => x.id !== deleting.id));
+            setBillsVersion((v) => v + 1);
             if (receipt?.id === deleting.id) setReceipt(null);
             setNotice(
               `Bill ${formatBillNo(deleting.id)} deleted.` +
@@ -736,9 +863,19 @@ function Receipt({ bill, onClose }: { bill: Bill; onClose: () => void }) {
                 <p>
                   <span className="font-semibold">Store:</span> {business.store}
                 </p>
+                {bill.patientPhone && (
+                  <p>
+                    <span className="font-semibold">Phone:</span> {bill.patientPhone}
+                  </p>
+                )}
                 <p className="col-start-2">
                   <span className="font-semibold">Bill Status:</span> PAID
                 </p>
+                {bill.patientAddress && (
+                  <p className="col-span-2">
+                    <span className="font-semibold">Address:</span> {bill.patientAddress}
+                  </p>
+                )}
               </section>
 
               {/* Items */}
@@ -764,6 +901,17 @@ function Receipt({ bill, onClose }: { bill: Bill; onClose: () => void }) {
                       <td className={`${cell} text-right tabular-nums`}>{i.quantity}</td>
                       <td className={`${cell} text-right tabular-nums`}>{money(i.price)}</td>
                       <td className={`${cell} text-right tabular-nums`}>{money(i.price * i.quantity)}</td>
+                    </tr>
+                  ))}
+                  {(bill.charges ?? []).map((c, idx) => (
+                    <tr key={`c${idx}`} className="break-inside-avoid">
+                      <td className={cell}>{bill.items.length + idx + 1}</td>
+                      <td className={cell} colSpan={3}>
+                        <span className="text-xs text-slate-600">{c.category}:</span> {c.description}
+                      </td>
+                      <td className={`${cell} text-right tabular-nums`}>{c.quantity}</td>
+                      <td className={`${cell} text-right tabular-nums`}>{money(c.price)}</td>
+                      <td className={`${cell} text-right tabular-nums`}>{money(c.price * c.quantity)}</td>
                     </tr>
                   ))}
                   <tr className="font-bold">

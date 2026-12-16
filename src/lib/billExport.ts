@@ -8,18 +8,26 @@ const A4 = { w: 210, h: 297 }; // mm
  * Libraries are loaded on demand so they don't weigh down normal page loads.
  */
 export async function downloadBillPdf(sheet: HTMLElement, bill: Bill) {
-  const [{ toJpeg }, { jsPDF }] = await Promise.all([import("html-to-image"), import("jspdf")]);
-  const image = await toJpeg(sheet, { quality: 0.95, pixelRatio: 2, backgroundColor: "#ffffff" });
+  await downloadSheetsPdf([sheet], `${formatBillNo(bill.id)}.pdf`);
+}
 
+/** Renders A4 sheets to one PDF; each sheet starts a new page (lab reports use one sheet per test). */
+export async function downloadSheetsPdf(sheets: HTMLElement[], filename: string) {
+  const [{ toJpeg }, { jsPDF }] = await Promise.all([import("html-to-image"), import("jspdf")]);
   const pdf = new jsPDF({ unit: "mm", format: "a4", compress: true });
-  const { width, height } = pdf.getImageProperties(image);
-  const imgH = (height * A4.w) / width;
-  // A long bill renders taller than one page; shift the same image up a page at a time.
-  for (let offset = 0; offset < imgH - 1; offset += A4.h) {
-    if (offset > 0) pdf.addPage();
-    pdf.addImage(image, "JPEG", 0, -offset, A4.w, imgH);
+  let first = true;
+  for (const sheet of sheets) {
+    const image = await toJpeg(sheet, { quality: 0.95, pixelRatio: 2, backgroundColor: "#ffffff" });
+    const { width, height } = pdf.getImageProperties(image);
+    const imgH = (height * A4.w) / width;
+    // A sheet taller than one page is shifted up a page at a time.
+    for (let offset = 0; offset < imgH - 1; offset += A4.h) {
+      if (!first) pdf.addPage();
+      first = false;
+      pdf.addImage(image, "JPEG", 0, -offset, A4.w, imgH);
+    }
   }
-  pdf.save(`${formatBillNo(bill.id)}.pdf`);
+  pdf.save(filename);
 }
 
 const csvCell = (v: string | number | null | undefined) => {
@@ -40,6 +48,8 @@ export function downloadBillCsv(bill: Bill) {
     ["Patient Name", bill.customerName],
     ["Age/Gender", ageGender],
     ["Doctor Name", bill.doctorName],
+    ...(bill.patientPhone ? [["Phone", bill.patientPhone]] : []),
+    ...(bill.patientAddress ? [["Address", bill.patientAddress]] : []),
     ["Store", business.store],
     ["Payment Mode", bill.paymentMode],
     ["Bill Status", "PAID"],
@@ -53,6 +63,15 @@ export function downloadBillCsv(bill: Bill) {
       i.quantity,
       i.price.toFixed(2),
       (i.price * i.quantity).toFixed(2),
+    ]),
+    ...(bill.charges ?? []).map((c, idx) => [
+      bill.items.length + idx + 1,
+      `${c.category}: ${c.description}`,
+      "",
+      "",
+      c.quantity,
+      c.price.toFixed(2),
+      (c.price * c.quantity).toFixed(2),
     ]),
     ["", "", "", "", "", "Total", bill.total.toFixed(2)],
   ];

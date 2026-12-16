@@ -67,16 +67,24 @@ export type Gender = "M" | "F" | "O";
 export type PaymentMode = "Cash" | "UPI" | "Card";
 export const PAYMENT_MODES: PaymentMode[] = ["Cash", "UPI", "Card"];
 
+export type ChargeCategory = "Consultation" | "Lab" | "Nursing" | "Room" | "Other";
+
+/** A non-medicine bill line (consultation, lab tests, nursing/bed, room, other). */
+export type BillCharge = { category: ChargeCategory; description: string; price: number; quantity: number };
+
 export type Bill = {
   id: number;
   customerName: string | null;
   patientAge: number | null;
   patientGender: Gender | null;
   doctorName: string | null;
+  patientPhone: string | null;
+  patientAddress: string | null;
   paymentMode: PaymentMode;
   total: number;
   createdAt: string;
   items: BillItem[];
+  charges: BillCharge[];
 };
 
 export type BillInput = {
@@ -84,10 +92,37 @@ export type BillInput = {
   patientAge?: number;
   patientGender?: Gender;
   doctorName?: string;
+  patientPhone?: string;
+  patientAddress?: string;
   paymentMode: PaymentMode;
   items: { medicineId: number; quantity: number }[];
+  charges?: BillCharge[];
 };
 
 export type BillDeleteResult = { id: number; restockedUnits: number; skippedLines: number };
+
+/** One page of a server-side list. */
+export type Paged<T> = { items: T[]; total: number; page: number; pageSize: number };
+
+export type StockAction = "added" | "edited" | "deleted" | "sold" | "bill_deleted";
+
+export type StockChange = {
+  field: "name" | "batch_no" | "expiry_date" | "price" | "quantity";
+  old: string | number | null;
+  new: string | number | null;
+};
+
+export type StockHistoryEntry = {
+  id: number;
+  medicineId: number;
+  medicineName: string;
+  batchNo: string;
+  action: StockAction;
+  changes: StockChange[];
+  billId: number | null;
+  userName: string;
+  userLogin: string;
+  createdAt: string;
+};
 
 export const formatBillNo = (id: number) => `INV-${String(id).padStart(5, "0")}`;

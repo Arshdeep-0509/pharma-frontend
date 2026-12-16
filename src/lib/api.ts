@@ -1,5 +1,15 @@
 import { LoginInput, RegisterInput, User, UserCreateInput, UserUpdateInput } from "@/lib/auth";
-import { Bill, BillDeleteResult, BillInput, Medicine, MedicineInput } from "@/lib/medicines";
+import { LabReport, LabReportInput } from "@/lib/labTests";
+import {
+  Bill,
+  BillDeleteResult,
+  BillInput,
+  Medicine,
+  MedicineInput,
+  Paged,
+  StockAction,
+  StockHistoryEntry,
+} from "@/lib/medicines";
 
 const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000").replace(/\/$/, "");
 
@@ -9,13 +19,17 @@ export class ApiError extends Error {
   }
 }
 
-// Set by AuthProvider: called when the session is missing or expired so the app returns to login.
-let onUnauthorized: (() => void) | null = null;
-export const setUnauthorizedHandler = (fn: (() => void) | null) => {
+/** Sent by the backend (app/security.py) when the signed-in account has been deactivated. */
+export const DEACTIVATED_MESSAGE = "This account has been deactivated";
+
+// Set by AuthProvider: called with the reason when the session is missing, expired or the
+// account was deactivated, so the app returns to login.
+let onUnauthorized: ((message: string) => void) | null = null;
+export const setUnauthorizedHandler = (fn: ((message: string) => void) | null) => {
   onUnauthorized = fn;
 };
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+async function request<T>(path: string, init?: RequestInit, background = false): Promise<T> {
   let res: Response;
   try {
     res = await fetch(`${API_URL}${path}`, {
@@ -36,7 +50,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       else if (Array.isArray(body.detail))
         message = body.detail.map((d: { msg: string }) => d.msg).join(", ");
     } catch {}
-    if (res.status === 401) onUnauthorized?.();
+    // Background checks only sign out deactivated accounts, never an expired session mid-form.
+    if (res.status === 401 && (!background || message === DEACTIVATED_MESSAGE)) onUnauthorized?.(message);
     throw new ApiError(message, res.status);
   }
 
@@ -53,7 +68,9 @@ export const medicinesApi = {
 };
 
 export const billsApi = {
-  list: () => request<Bill[]>("/api/bills"),
+  /** Newest first; q matches bill number, patient name, phone or doctor. */
+  list: ({ q, page }: { q: string; page: number }) =>
+    request<Paged<Bill>>(`/api/bills?${new URLSearchParams({ q, page: String(page) })}`),
   create: (input: BillInput) =>
     request<Bill>("/api/bills", { method: "POST", body: JSON.stringify(input) }),
   /** Admins and developers only. restock=true returns the sold units to stock. */
@@ -61,11 +78,30 @@ export const billsApi = {
     request<BillDeleteResult>(`/api/bills/${id}?restock=${restock}`, { method: "DELETE" }),
 };
 
+/** Admins and developers only. */
+export const stockHistoryApi = {
+  list: ({ q, action, page }: { q: string; action: StockAction | ""; page: number }) => {
+    const params = new URLSearchParams({ q, page: String(page) });
+    if (action) params.set("action", action);
+    return request<Paged<StockHistoryEntry>>(`/api/stock-history?${params}`);
+  },
+};
+
 const post = (body: unknown): RequestInit => ({ method: "POST", body: JSON.stringify(body) });
+
+export const labReportsApi = {
+  list: () => request<LabReport[]>("/api/lab-reports"),
+  get: (id: number) => request<LabReport>(`/api/lab-reports/${id}`),
+  create: (input: LabReportInput) => request<LabReport>("/api/lab-reports", post(input)),
+  update: (id: number, input: LabReportInput) =>
+    request<LabReport>(`/api/lab-reports/${id}`, { method: "PUT", body: JSON.stringify(input) }),
+  /** Admins and developers only. */
+  remove: (id: number) => request<void>(`/api/lab-reports/${id}`, { method: "DELETE" }),
+};
 
 export const authApi = {
   setupStatus: () => request<{ needsSetup: boolean }>("/api/auth/setup-status"),
-  me: () => request<User>("/api/auth/me"),
+  me: (init?: RequestInit, background = false) => request<User>("/api/auth/me", init, background),
   login: (input: LoginInput) => request<User>("/api/auth/login", post(input)),
   register: (input: RegisterInput) => request<User>("/api/auth/register", post(input)),
   logout: () => request<void>("/api/auth/logout", { method: "POST" }),

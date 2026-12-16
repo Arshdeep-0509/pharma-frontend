@@ -1,10 +1,12 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useCurrentUser } from "@/components/AuthProvider";
 import { useInventory } from "@/components/InventoryProvider";
 import MedicineFormModal from "@/components/MedicineFormModal";
 import StatusBadge from "@/components/StatusBadge";
 import { Icon } from "@/components/Sidebar";
+import { canDeleteMedicines } from "@/lib/auth";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
 import {
   Medicine,
@@ -42,6 +44,7 @@ function expiryHint(days: number) {
 
 export default function StockPage() {
   const { medicines, addMedicine, updateMedicine, deleteMedicine } = useInventory();
+  const canDelete = canDeleteMedicines(useCurrentUser());
   const [query, setQuery] = useState("");
   const debouncedQuery = useDebouncedValue(query);
   const [statusFilter, setStatusFilter] = useState<StockStatus | "all">("all");
@@ -202,12 +205,14 @@ export default function StockPage() {
                   >
                     Edit
                   </button>
-                  <button
-                    onClick={() => setDeleting(m)}
-                    className="rounded-md px-2 py-1 text-sm font-medium text-red-600 hover:bg-red-50"
-                  >
-                    Delete
-                  </button>
+                  {canDelete && (
+                    <button
+                      onClick={() => setDeleting(m)}
+                      className="rounded-md px-2 py-1 text-sm font-medium text-red-600 hover:bg-red-50"
+                    >
+                      Delete
+                    </button>
+                  )}
                 </div>
               </div>
             );
@@ -275,12 +280,14 @@ export default function StockPage() {
                       >
                         Edit
                       </button>
-                      <button
-                        onClick={() => setDeleting(m)}
-                        className="ml-1 rounded-md px-2 py-1 text-sm font-medium text-red-600 hover:bg-red-50"
-                      >
-                        Delete
-                      </button>
+                      {canDelete && (
+                        <button
+                          onClick={() => setDeleting(m)}
+                          className="ml-1 rounded-md px-2 py-1 text-sm font-medium text-red-600 hover:bg-red-50"
+                        >
+                          Delete
+                        </button>
+                      )}
                     </td>
                   </tr>
                 );

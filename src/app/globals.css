@@ -44,6 +44,10 @@
   .print-root[data-print="plain"] .bill-template {
     visibility: hidden;
   }
+  /* Lab reports: every test sheet starts on its own page. */
+  .lab-sheet-break {
+    break-after: page;
+  }
   /* Keep borders and logo colours when printing with the template. */
   .print-root {
     print-color-adjust: exact;

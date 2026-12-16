@@ -9,7 +9,7 @@ import { authApi } from "@/lib/api";
 import { safeNextPath } from "@/lib/safeNext";
 
 export default function LoginPage() {
-  const { user, login } = useAuth();
+  const { user, deactivated, login } = useAuth();
   const router = useRouter();
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
@@ -44,6 +44,12 @@ export default function LoginPage() {
     <>
       <h1 className="text-xl font-bold text-slate-900">Sign in</h1>
       <p className="mt-1 text-sm text-slate-500">Welcome back. Enter your account details to continue.</p>
+
+      {deactivated && (
+        <div className="mt-5">
+          <FormError message="You have been signed out because this account has been deactivated. Please contact your admin." />
+        </div>
+      )}
 
       {needsSetup && (
         <div className="mt-5 rounded-lg bg-accent-50 px-3 py-2.5 text-sm text-accent-700 ring-1 ring-inset ring-accent-600/20">
