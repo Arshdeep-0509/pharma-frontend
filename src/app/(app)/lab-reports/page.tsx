@@ -1,40 +1,26 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useState } from "react";
 import { useCurrentUser } from "@/components/AuthProvider";
 import LabReportForm from "@/components/LabReportForm";
 import LabReportViewer from "@/components/LabReportViewer";
+import Pagination from "@/components/Pagination";
 import { Icon } from "@/components/Sidebar";
 import { labReportsApi } from "@/lib/api";
 import { canDeleteBills } from "@/lib/auth";
 import { LabReport, formatReportNo, genderLabel } from "@/lib/labTests";
 import { formatPrice } from "@/lib/medicines";
+import { useLabReports } from "@/lib/useLabReports";
 
 export default function LabReportsPage() {
   const canDelete = canDeleteBills(useCurrentUser());
-  const [reports, setReports] = useState<LabReport[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [query, setQuery] = useState("");
+  const { query, setQuery, search, setPage, result, error: listError, reload } = useLabReports();
+  const [error, setError] = useState<string | null>(null); // from deleting
   const [viewing, setViewing] = useState<LabReport | null>(null);
   const [editing, setEditing] = useState<LabReport | null>(null);
   const [deleting, setDeleting] = useState<LabReport | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
-
-  useEffect(() => {
-    labReportsApi.list().then(setReports, (e) => setError((e as Error).message));
-  }, []);
-
-  const shown = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return (reports ?? []).filter(
-      (r) =>
-        !q ||
-        r.patientName.toLowerCase().includes(q) ||
-        formatReportNo(r.id).toLowerCase().includes(q) ||
-        (r.patientPhone ?? "").includes(q),
-    );
-  }, [reports, query]);
 
   if (editing) {
     return (
@@ -48,7 +34,7 @@ export default function LabReportsPage() {
             initial={editing}
             onCancel={() => setEditing(null)}
             onSaved={(r) => {
-              setReports((rs) => (rs ?? []).map((x) => (x.id === r.id ? r : x)));
+              reload();
               setEditing(null);
               setViewing(r);
             }}
@@ -61,9 +47,10 @@ export default function LabReportsPage() {
   const remove = async () => {
     if (!deleting) return;
     setDeleteBusy(true);
+    setError(null);
     try {
       await labReportsApi.remove(deleting.id);
-      setReports((rs) => (rs ?? []).filter((x) => x.id !== deleting.id));
+      reload();
       setDeleting(null);
     } catch (e) {
       setError((e as Error).message);
@@ -93,11 +80,14 @@ export default function LabReportsPage() {
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search by patient, phone or report no."
+            aria-label="Search lab reports"
+            placeholder="Search by report no., patient, phone or doctor"
             className="w-full max-w-sm rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand-500"
           />
         </div>
-        {error && <p className="m-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+        {(error ?? listError) && (
+          <p className="m-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error ?? listError}</p>
+        )}
         <div className="overflow-x-auto">
           <table className="min-w-full divide-y divide-slate-200 text-sm">
             <thead className="bg-slate-50 text-left text-slate-600">
@@ -111,7 +101,7 @@ export default function LabReportsPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {shown.map((r) => (
+              {result?.items.map((r) => (
                 <tr key={r.id} className="hover:bg-slate-50">
                   <td className="whitespace-nowrap px-4 py-3 font-mono text-xs text-slate-700">{formatReportNo(r.id)}</td>
                   <td className="whitespace-nowrap px-4 py-3 text-slate-600">{new Date(r.createdAt).toLocaleString("en-IN")}</td>
@@ -142,14 +132,14 @@ export default function LabReportsPage() {
                   </td>
                 </tr>
               ))}
-              {reports !== null && shown.length === 0 && (
+              {result?.items.length === 0 && (
                 <tr>
                   <td colSpan={6} className="px-4 py-10 text-center text-slate-500">
-                    {query ? "No reports match your search." : "No lab reports yet"}
+                    {search ? "No reports match your search." : "No lab reports yet"}
                   </td>
                 </tr>
               )}
-              {reports === null && !error && (
+              {result === null && !listError && (
                 <tr>
                   <td colSpan={6} className="px-4 py-10 text-center text-slate-400">Loading…</td>
                 </tr>
@@ -157,6 +147,9 @@ export default function LabReportsPage() {
             </tbody>
           </table>
         </div>
+        {result && (
+          <Pagination page={result.page} pageSize={result.pageSize} total={result.total} onChange={setPage} />
+        )}
       </section>
 
       {viewing && <LabReportViewer report={viewing} onClose={() => setViewing(null)} />}

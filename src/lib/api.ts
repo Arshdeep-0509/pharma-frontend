@@ -90,7 +90,9 @@ export const stockHistoryApi = {
 const post = (body: unknown): RequestInit => ({ method: "POST", body: JSON.stringify(body) });
 
 export const labReportsApi = {
-  list: () => request<LabReport[]>("/api/lab-reports"),
+  /** Newest first; q matches report number, patient name, phone or doctor. */
+  list: ({ q, page }: { q: string; page: number }) =>
+    request<Paged<LabReport>>(`/api/lab-reports?${new URLSearchParams({ q, page: String(page) })}`),
   get: (id: number) => request<LabReport>(`/api/lab-reports/${id}`),
   create: (input: LabReportInput) => request<LabReport>("/api/lab-reports", post(input)),
   update: (id: number, input: LabReportInput) =>

@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { labReportsApi } from "@/lib/api";
-import { LAB_PACKAGES, LAB_TESTS, LabReport, formatReportNo, testChargeName } from "@/lib/labTests";
+import { useState } from "react";
+import { LAB_PACKAGES, LAB_TESTS, formatReportNo, testChargeName } from "@/lib/labTests";
 import { BillCharge, ChargeCategory, formatPrice } from "@/lib/medicines";
+import { useLabReports } from "@/lib/useLabReports";
 
 type Preset = { description: string; price: number; unit?: string };
 
@@ -40,21 +40,20 @@ const chip =
 /** Quick-add panel for consultation, lab, nursing/bed, room and custom charges on a bill. */
 export default function BillChargesPanel({ onAdd }: { onAdd: (charge: BillCharge) => void }) {
   const [tab, setTab] = useState<ChargeCategory>("Consultation");
-  const [reports, setReports] = useState<LabReport[]>([]);
+  const { query, setQuery, search, result, error } = useLabReports();
   const [reportId, setReportId] = useState("");
   const [custom, setCustom] = useState({ description: "", price: "" });
 
-  useEffect(() => {
-    labReportsApi.list().then(setReports, () => {});
-  }, []);
+  const reports = result?.items ?? [];
+  // Looked up in the current results, so a report that a new search removed can't be added.
+  const selected = reports.find((r) => String(r.id) === reportId);
 
   const add = (category: ChargeCategory, description: string, price: number) =>
     onAdd({ category, description, price, quantity: 1 });
 
   const addReport = () => {
-    const r = reports.find((x) => String(x.id) === reportId);
-    if (!r) return;
-    for (const c of r.charges) add("Lab", `${c.name} (${formatReportNo(r.id)})`, c.amount);
+    if (!selected) return;
+    for (const c of selected.charges) add("Lab", `${c.name} (${formatReportNo(selected.id)})`, c.amount);
     setReportId("");
   };
 
@@ -83,13 +82,27 @@ export default function BillChargesPanel({ onAdd }: { onAdd: (charge: BillCharge
           <div className="space-y-5">
             <div>
               <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">From a lab report</p>
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                aria-label="Search lab reports"
+                placeholder="Search by report no., patient, phone or doctor"
+                className="mb-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand-500"
+              />
               <div className="flex flex-wrap gap-2">
                 <select
-                  value={reportId}
+                  value={selected ? reportId : ""}
+                  aria-label="Lab report"
                   onChange={(e) => setReportId(e.target.value)}
                   className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand-500"
                 >
-                  <option value="">{reports.length ? "Select a lab report…" : "No lab reports yet"}</option>
+                  <option value="">{result === null
+                      ? "Loading lab reports…"
+                      : reports.length
+                        ? "Select a lab report…"
+                        : search
+                          ? "No reports match your search"
+                          : "No lab reports yet"}</option>
                   {reports.map((r) => (
                     <option key={r.id} value={r.id}>
                       {formatReportNo(r.id)} · {r.patientName} · {r.tests.map((t) => t.shortName).join(", ")} · {formatPrice(r.total)}
@@ -98,12 +111,18 @@ export default function BillChargesPanel({ onAdd }: { onAdd: (charge: BillCharge
                 </select>
                 <button
                   onClick={addReport}
-                  disabled={!reportId}
+                  disabled={!selected}
                   className="rounded-lg bg-linear-to-b from-brand-500 to-brand-600 px-4 py-2 text-sm font-medium text-white shadow-md shadow-brand-600/25 disabled:opacity-50"
                 >
                   Add report charges
                 </button>
               </div>
+              {error && <p className="mt-2 text-xs text-red-700">Couldn&apos;t load lab reports: {error}</p>}
+              {result && result.total > reports.length && (
+                <p className="mt-2 text-xs text-slate-500">
+                  Showing the newest {reports.length} of {result.total.toLocaleString("en-IN")}. Search to find older reports.
+                </p>
+              )}
             </div>
             <div>
               <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Packages</p>
