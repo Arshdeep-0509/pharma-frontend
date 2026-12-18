@@ -4,8 +4,11 @@ import { LabReport } from "@/lib/labTests";
 import { Paged } from "@/lib/medicines";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
 
-/** Searchable, paged lab reports. Search runs on the server, so it covers every report. */
-export function useLabReports() {
+/**
+ * Searchable, paged lab reports. Search runs on the server, so it covers every report.
+ * With `enabled` false nothing is fetched (for people without lab report access).
+ */
+export function useLabReports(enabled = true) {
   const [query, setQueryState] = useState("");
   const search = useDebouncedValue(query).trim();
   const [page, setPage] = useState(1);
@@ -14,6 +17,7 @@ export function useLabReports() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!enabled) return;
     let stale = false; // ignore a slow response once the search or page has moved on
     labReportsApi.list({ q: search, page }).then(
       (r) => {
@@ -28,7 +32,7 @@ export function useLabReports() {
     return () => {
       stale = true;
     };
-  }, [search, page, version]);
+  }, [enabled, search, page, version]);
 
   const setQuery = useCallback((q: string) => {
     setQueryState(q);

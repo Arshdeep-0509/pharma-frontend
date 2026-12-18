@@ -5,6 +5,23 @@ import { useEffect } from "react";
 import { useAuth } from "@/components/AuthProvider";
 import { InventoryProvider } from "@/components/InventoryProvider";
 import Sidebar from "@/components/Sidebar";
+import { Permission, User, can, canManageUsers } from "@/lib/auth";
+
+// Pages that need a page switch (or admin rights). Anyone else is sent back to the dashboard.
+const guards: { prefix: string; allowed: (u: User) => boolean }[] = [
+  { prefix: "/stock-history", allowed: canManageUsers },
+  { prefix: "/users", allowed: canManageUsers },
+  ...(
+    [
+      ["/stock", "stock"],
+      ["/billing", "billing"],
+      ["/lab-reports", "lab"],
+    ] as [string, Permission][]
+  ).map(([prefix, permission]) => ({ prefix, allowed: (u: User) => can(u, permission) })),
+];
+
+const canOpen = (u: User, path: string) =>
+  guards.every((g) => !(path === g.prefix || path.startsWith(`${g.prefix}/`)) || g.allowed(u));
 
 /** App shell for signed-in pages: redirects to /login when there is no session. */
 export default function AppLayout({ children }: { children: React.ReactNode }) {
@@ -12,11 +29,15 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
 
+  const blocked = !!user && !canOpen(user, pathname);
+
   useEffect(() => {
     if (user === null) router.replace(`/login?next=${encodeURIComponent(pathname)}`);
-  }, [user, router, pathname]);
+    else if (blocked) router.replace("/");
+  }, [user, blocked, router, pathname]);
 
-  if (!user) {
+  // While redirecting, render nothing of the page so it doesn't load data it can't see.
+  if (!user || blocked) {
     return (
       <div className="flex min-h-screen items-center justify-center">
         <div className="h-10 w-10 animate-spin rounded-full border-4 border-brand-100 border-t-brand-600" />

@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { useCurrentUser } from "@/components/AuthProvider";
+import { can } from "@/lib/auth";
 import { LAB_PACKAGES, LAB_TESTS, formatReportNo, testChargeName } from "@/lib/labTests";
 import { BillCharge, ChargeCategory, formatPrice } from "@/lib/medicines";
 import { useLabReports } from "@/lib/useLabReports";
@@ -40,7 +42,9 @@ const chip =
 /** Quick-add panel for consultation, lab, nursing/bed, room and custom charges on a bill. */
 export default function BillChargesPanel({ onAdd }: { onAdd: (charge: BillCharge) => void }) {
   const [tab, setTab] = useState<ChargeCategory>("Consultation");
-  const { query, setQuery, search, result, error } = useLabReports();
+  // Lab reports hold patients' results, so the picker needs lab report access too.
+  const canLab = can(useCurrentUser(), "lab");
+  const { query, setQuery, search, result, error } = useLabReports(canLab);
   const [reportId, setReportId] = useState("");
   const [custom, setCustom] = useState({ description: "", price: "" });
 
@@ -80,6 +84,7 @@ export default function BillChargesPanel({ onAdd }: { onAdd: (charge: BillCharge
       <div className="p-5">
         {tab === "Lab" ? (
           <div className="space-y-5">
+            {canLab && (
             <div>
               <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">From a lab report</p>
               <input
@@ -124,6 +129,7 @@ export default function BillChargesPanel({ onAdd }: { onAdd: (charge: BillCharge
                 </p>
               )}
             </div>
+            )}
             <div>
               <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Packages</p>
               <div className="grid gap-2 sm:grid-cols-2">

@@ -3,9 +3,11 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useMemo } from "react";
+import { useCurrentUser } from "@/components/AuthProvider";
 import { useInventory } from "@/components/InventoryProvider";
 import InfoTip from "@/components/InfoTip";
 import { Icon } from "@/components/Sidebar";
+import { can } from "@/lib/auth";
 import {
   EXPIRY_WARNING_DAYS,
   LOW_STOCK_THRESHOLD,
@@ -27,6 +29,7 @@ type Alert = {
 };
 
 export default function DashboardPage() {
+  const me = useCurrentUser();
   const { medicines } = useInventory();
 
   // Recomputed only when the inventory changes, not on every render.
@@ -119,6 +122,9 @@ export default function DashboardPage() {
 
     return { alerts, stats };
   }, [medicines]);
+
+  // The stock overview is only for people with stock access.
+  if (!can(me, "stock")) return <Welcome name={me.fullName} physiotherapist={me.role === "physiotherapist"} />;
 
   return (
     <div>
@@ -227,5 +233,32 @@ export default function DashboardPage() {
         ))}
       </div>
     </div>
+  );
+}
+
+/** Dashboard for people without stock access, e.g. physiotherapists. */
+function Welcome({ name, physiotherapist }: { name: string; physiotherapist: boolean }) {
+  return (
+    <section className="relative overflow-hidden rounded-2xl bg-linear-to-br from-brand-700 via-brand-600 to-brand-500 px-6 py-12 text-white shadow-lg shadow-brand-700/20 sm:px-10">
+      <div className="pointer-events-none absolute -right-10 -top-16 h-56 w-56 rounded-full bg-white/10" />
+      <div className="pointer-events-none absolute -bottom-20 right-24 h-44 w-44 rounded-full bg-white/5" />
+      <div className="relative flex items-center justify-between gap-6">
+        <div>
+          <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Hi, {name}</h1>
+          <p className="mt-3 max-w-xl text-base text-brand-100">
+            {physiotherapist
+              ? "The physiotherapy page is under construction."
+              : "Use the menu to open the pages you have access to."}
+          </p>
+        </div>
+        <Image
+          src="/logo.webp"
+          alt=""
+          width={96}
+          height={96}
+          className="hidden shrink-0 rounded-full bg-white shadow-xl ring-4 ring-white/30 sm:block"
+        />
+      </div>
+    </section>
   );
 }

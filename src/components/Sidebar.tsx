@@ -6,9 +6,9 @@ import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import { useCurrentUser, useAuth } from "@/components/AuthProvider";
 import FullscreenToggle from "@/components/FullscreenToggle";
-import { canManageUsers, loginId, roleMeta } from "@/lib/auth";
+import { Permission, can, canManageUsers, loginId, roleLabel } from "@/lib/auth";
 
-const nav = [
+const nav: { href: string; label: string; icon: string; managersOnly?: boolean; permission?: Permission }[] = [
   {
     href: "/",
     label: "Dashboard",
@@ -17,6 +17,7 @@ const nav = [
   {
     href: "/stock",
     label: "Stock Management",
+    permission: "stock",
     icon: "M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4",
   },
   {
@@ -28,11 +29,13 @@ const nav = [
   {
     href: "/billing",
     label: "Billing",
+    permission: "billing",
     icon: "M9 7h6M9 11h6M9 15h4M6 3h12v18l-3-2-3 2-3-2-3 2V3z",
   },
   {
     href: "/lab-reports",
     label: "Lab Reports",
+    permission: "lab",
     icon: "M9 3h6M10 3v6l-5 9a2 2 0 001.8 3h10.4a2 2 0 001.8-3l-5-9V3M7.5 15h9",
   },
   {
@@ -71,7 +74,9 @@ export default function Sidebar() {
   const [open, setOpen] = useState(false);
   const me = useCurrentUser();
   const { logout } = useAuth();
-  const items = nav.filter((item) => !item.managersOnly || canManageUsers(me));
+  const items = nav.filter(
+    (item) => (!item.managersOnly || canManageUsers(me)) && (!item.permission || can(me, item.permission)),
+  );
 
   const signOut = async () => {
     await logout();
@@ -129,7 +134,7 @@ export default function Sidebar() {
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-semibold text-slate-900">{me.fullName}</p>
           <p className="truncate text-xs text-slate-500">
-            {roleMeta[me.role].label} · {loginId(me)}
+            {roleLabel(me.role)} · {loginId(me)}
           </p>
         </div>
       </div>

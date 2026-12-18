@@ -1,7 +1,9 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { useCurrentUser } from "@/components/AuthProvider";
 import { billsApi, medicinesApi } from "@/lib/api";
+import { can } from "@/lib/auth";
 import { Bill, BillDeleteResult, BillInput, Medicine, MedicineInput } from "@/lib/medicines";
 
 type InventoryContextValue = {
@@ -18,6 +20,9 @@ type InventoryContextValue = {
 const InventoryContext = createContext<InventoryContextValue | null>(null);
 
 export function InventoryProvider({ children }: { children: React.ReactNode }) {
+  const me = useCurrentUser();
+  // Stock and billing use the medicine list; without either it is never loaded.
+  const needsMedicines = can(me, "stock") || can(me, "billing");
   const [medicines, setMedicines] = useState<Medicine[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -31,9 +36,10 @@ export function InventoryProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
+    if (!needsMedicines) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- initial fetch from the API
     load();
-  }, [load]);
+  }, [load, needsMedicines]);
 
   // Stable identity so consumers only re-render when the inventory actually changes.
   const value = useMemo<InventoryContextValue>(
@@ -65,6 +71,10 @@ export function InventoryProvider({ children }: { children: React.ReactNode }) {
     }),
     [medicines],
   );
+
+  if (!needsMedicines) {
+    return <InventoryContext.Provider value={value}>{children}</InventoryContext.Provider>;
+  }
 
   if (error && medicines === null) {
     return (

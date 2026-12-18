@@ -36,12 +36,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   // While someone is signed in, check regularly (and on returning to the tab) so a deactivated
-  // account is signed out without having to click anything. Network errors are ignored.
+  // account is signed out, and role or page-access changes show up, without clicking anything.
+  // Network errors are ignored.
   useEffect(() => {
     if (userId === undefined) return;
     const abort = new AbortController(); // a late reply must not sign out the next person
     const check = () => {
-      if (document.visibilityState === "visible") authApi.me({ signal: abort.signal }, true).catch(() => {});
+      if (document.visibilityState !== "visible") return;
+      authApi.me({ signal: abort.signal }, true).then(
+        // Same account details → keep the old object so nothing re-renders.
+        (u) => setUser((prev) => (prev && JSON.stringify(prev) === JSON.stringify(u) ? prev : u)),
+        () => {},
+      );
     };
     const timer = setInterval(check, ACTIVE_CHECK_MS);
     document.addEventListener("visibilitychange", check);
