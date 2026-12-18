@@ -73,13 +73,24 @@ export function downloadBillCsv(bill: Bill) {
       c.price.toFixed(2),
       (c.price * c.quantity).toFixed(2),
     ]),
+    ...(bill.discount > 0
+      ? [
+          ["", "", "", "", "", "Subtotal", (bill.total + bill.discount).toFixed(2)],
+          ["", "", "", "", "", "Discount", `-${bill.discount.toFixed(2)}`],
+        ]
+      : []),
     ["", "", "", "", "", "Total", bill.total.toFixed(2)],
   ];
 
+  downloadCsv(rows, `${formatBillNo(bill.id)}.csv`);
+}
+
+/** Saves rows as a CSV file that Excel opens directly. */
+export function downloadCsv(rows: (string | number | null)[][], filename: string) {
   // BOM so Excel opens the file as UTF-8 (₹, names with accents).
   const csv = "﻿" + rows.map((r) => r.map(csvCell).join(",")).join("\r\n");
   const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-  const a = Object.assign(document.createElement("a"), { href: url, download: `${formatBillNo(bill.id)}.csv` });
+  const a = Object.assign(document.createElement("a"), { href: url, download: filename });
   a.click();
   URL.revokeObjectURL(url);
 }

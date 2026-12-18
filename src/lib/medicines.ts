@@ -54,6 +54,8 @@ export function formatDate(date: string): string {
   });
 }
 
+import type { BillRevision } from "@/lib/notifications";
+
 export type BillItem = {
   medicineId: number | null;
   name: string;
@@ -81,8 +83,13 @@ export type Bill = {
   patientPhone: string | null;
   patientAddress: string | null;
   paymentMode: PaymentMode;
+  /** Rupees taken off; `total` is after the discount. */
+  discount: number;
   total: number;
   createdAt: string;
+  /** Times the bill was edited; earlier versions come from billsApi.revisions. */
+  editCount: number;
+  editedAt: string | null;
   items: BillItem[];
   charges: BillCharge[];
 };
@@ -95,6 +102,8 @@ export type BillInput = {
   patientPhone?: string;
   patientAddress?: string;
   paymentMode: PaymentMode;
+  /** Optional discount in rupees. */
+  discount?: number;
   items: { medicineId: number; quantity: number }[];
   charges?: BillCharge[];
 };
@@ -104,7 +113,7 @@ export type BillDeleteResult = { id: number; restockedUnits: number; skippedLine
 /** One page of a server-side list. */
 export type Paged<T> = { items: T[]; total: number; page: number; pageSize: number };
 
-export type StockAction = "added" | "edited" | "deleted" | "sold" | "bill_deleted";
+export type StockAction = "added" | "edited" | "deleted" | "sold" | "bill_deleted" | "bill_edited";
 
 export type StockChange = {
   field: "name" | "batch_no" | "expiry_date" | "price" | "quantity";
@@ -123,6 +132,35 @@ export type StockHistoryEntry = {
   userName: string;
   userLogin: string;
   createdAt: string;
+};
+
+/** One day's bills and stock changes (GET /api/reports/daily). */
+export type DailyReport = {
+  date: string;
+  billCount: number;
+  billTotal: number;
+  unitsSold: number;
+  paymentModes: { mode: string; count: number; total: number }[];
+  medicinesSold: { name: string; batchNo: string; units: number; amount: number }[];
+  charges: { category: string; total: number }[];
+  newBatches: StockHistoryEntry[];
+  /** Existing batches whose quantity went up. */
+  restocked: StockHistoryEntry[];
+  /** Other edits: quantity down, price, expiry, name or batch no. */
+  edited: StockHistoryEntry[];
+  deleted: StockHistoryEntry[];
+  people: {
+    userName: string;
+    userLogin: string;
+    added: number;
+    restocked: number;
+    edited: number;
+    deleted: number;
+    bills: number;
+    unitsSold: number;
+  }[];
+  /** Bills edited on this day, with who edited them. */
+  billEdits: BillRevision[];
 };
 
 export const formatBillNo = (id: number) => `INV-${String(id).padStart(5, "0")}`;

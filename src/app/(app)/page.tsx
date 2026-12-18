@@ -4,10 +4,11 @@ import Image from "next/image";
 import Link from "next/link";
 import { useMemo } from "react";
 import { useCurrentUser } from "@/components/AuthProvider";
+import DailyReportCard from "@/components/DailyReportCard";
 import { useInventory } from "@/components/InventoryProvider";
 import InfoTip from "@/components/InfoTip";
 import { Icon } from "@/components/Sidebar";
-import { can } from "@/lib/auth";
+import { can, canManageUsers } from "@/lib/auth";
 import {
   EXPIRY_WARNING_DAYS,
   LOW_STOCK_THRESHOLD,
@@ -232,6 +233,9 @@ export default function DashboardPage() {
           </section>
         ))}
       </div>
+
+      {/* Shows who changed stock, so only for admins and developers (as is the API). */}
+      {canManageUsers(me) && <DailyReportCard />}
     </div>
   );
 }

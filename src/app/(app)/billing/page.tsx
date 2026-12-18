@@ -6,16 +6,19 @@ import { createPortal, flushSync } from "react-dom";
 import { useCurrentUser } from "@/components/AuthProvider";
 import BillChargesPanel from "@/components/BillChargesPanel";
 import { useInventory } from "@/components/InventoryProvider";
+import { useNotifications } from "@/components/NotificationsProvider";
 import Pagination from "@/components/Pagination";
 import { Icon } from "@/components/Sidebar";
-import { billsApi } from "@/lib/api";
-import { canDeleteBills } from "@/lib/auth";
+import { billsApi, editRequestsApi } from "@/lib/api";
+import { canDeleteBills, canManageUsers } from "@/lib/auth";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
 import { downloadBillCsv, downloadBillPdf } from "@/lib/billExport";
 import { business } from "@/lib/business";
+import { BillRevision, EditRequest, timeAgo } from "@/lib/notifications";
 import {
   Bill,
   BillCharge,
+  BillItem,
   Gender,
   Paged,
   PAYMENT_MODES,
@@ -27,6 +30,16 @@ import {
 } from "@/lib/medicines";
 
 type CartLine = { medicineId: number; quantity: number };
+/** A bill loaded into the form for editing. */
+type Editing = {
+  bill: Bill;
+  /** Units of each medicine already on the bill; they count as available stock while editing. */
+  original: Map<number, number>;
+  /** Sale-time prices of lines already on the bill (the server keeps them). */
+  prices: Map<number, number>;
+  /** Lines whose medicine batch was deleted; they stay on the bill unchanged. */
+  kept: BillItem[];
+};
 /** A charge in the current bill; `key` only identifies the row on screen. */
 type ChargeLine = BillCharge & { key: number };
 
@@ -46,8 +59,16 @@ const field =
   "w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand-500";
 
 export default function BillingPage() {
-  const { medicines, createBill, deleteBill } = useInventory();
-  const canDelete = canDeleteBills(useCurrentUser());
+  const { medicines, createBill, updateBill, deleteBill } = useInventory();
+  const me = useCurrentUser();
+  const canDelete = canDeleteBills(me);
+  // Admins and developers edit bills directly; everyone else asks them first.
+  const editsDirectly = canManageUsers(me);
+  const { requestsVersion } = useNotifications();
+  const [editing, setEditing] = useState<Editing | null>(null);
+  const [myRequests, setMyRequests] = useState<Map<number, EditRequest>>(new Map());
+  const [myRequestsVersion, setMyRequestsVersion] = useState(0);
+  const [requesting, setRequesting] = useState<Bill | null>(null);
   const [query, setQuery] = useState("");
   const debouncedQuery = useDebouncedValue(query);
   const [cart, setCart] = useState<CartLine[]>([]);
@@ -57,6 +78,7 @@ export default function BillingPage() {
     setCharges((cs) => cs.map((c) => (c.key === key ? { ...c, ...patch } : c)));
   const removeCharge = (key: number) => setCharges((cs) => cs.filter((c) => c.key !== key));
   const chargesTotal = charges.reduce((s, c) => s + c.price * c.quantity, 0);
+  const [discountInput, setDiscountInput] = useState(""); // optional, rupees
   const [patient, setPatient] = useState<PatientForm>(emptyPatient);
   const setP = (patch: Partial<PatientForm>) => setPatient((p) => ({ ...p, ...patch }));
   const [busy, setBusy] = useState(false);
@@ -88,34 +110,57 @@ export default function BillingPage() {
     };
   }, [billSearch, billPage, billsVersion]);
 
+  // My latest edit request per bill; reloads live when an admin decides (via the socket).
+  useEffect(() => {
+    if (editsDirectly) return;
+    let stale = false;
+    editRequestsApi.list().then(
+      (requests) => {
+        if (stale) return;
+        const latest = new Map<number, EditRequest>();
+        for (const r of requests) if (!latest.has(r.billId)) latest.set(r.billId, r); // newest first
+        setMyRequests(latest);
+      },
+      () => {},
+    );
+    return () => {
+      stale = true;
+    };
+  }, [editsDirectly, requestsVersion, myRequestsVersion]);
+
   const byId = useMemo(() => new Map(medicines.map((m) => [m.id, m])), [medicines]);
+  /** Units that can go on the bill: stock, plus what this bill already has while editing it. */
+  const available = (id: number) => (byId.get(id)?.quantity ?? 0) + (editing?.original.get(id) ?? 0);
 
   // Only unexpired batches with stock can be sold; earliest expiry first within a medicine (FEFO).
   const sellable = useMemo(() => {
     const q = debouncedQuery.trim().toLowerCase();
     return medicines
-      .filter((m) => m.quantity > 0 && daysUntil(m.expiryDate) >= 0)
+      .filter((m) => (m.quantity > 0 || (editing?.original.get(m.id) ?? 0) > 0) && daysUntil(m.expiryDate) >= 0)
       .filter((m) => !q || m.name.toLowerCase().includes(q) || m.batchNo.toLowerCase().includes(q))
       .sort((a, b) => a.name.localeCompare(b.name) || a.expiryDate.localeCompare(b.expiryDate));
-  }, [medicines, debouncedQuery]);
+  }, [medicines, debouncedQuery, editing]);
 
   const { lines, total, units } = useMemo(() => {
     const lines = cart.flatMap((l) => {
       const m = byId.get(l.medicineId);
-      return m ? [{ ...l, medicine: m, amount: m.price * l.quantity }] : [];
+      // While editing, lines already on the bill keep their sale-time price.
+      const price = editing?.prices.get(l.medicineId) ?? m?.price ?? 0;
+      return m ? [{ ...l, medicine: m, price, amount: price * l.quantity }] : [];
     });
+    const kept = editing?.kept ?? [];
     return {
       lines,
-      total: lines.reduce((sum, l) => sum + l.amount, 0),
-      units: lines.reduce((n, l) => n + l.quantity, 0),
+      total: lines.reduce((sum, l) => sum + l.amount, 0) + kept.reduce((s, i) => s + i.price * i.quantity, 0),
+      units: lines.reduce((n, l) => n + l.quantity, 0) + kept.reduce((n, i) => n + i.quantity, 0),
     };
-  }, [cart, byId]);
+  }, [cart, byId, editing]);
   // O(1) lookup per list row instead of scanning the cart for every medicine.
   const cartQty = useMemo(() => new Map(cart.map((l) => [l.medicineId, l.quantity])), [cart]);
   const inCart = (id: number) => cartQty.get(id) ?? 0;
 
   const setQty = (id: number, qty: number) => {
-    const max = byId.get(id)?.quantity ?? 0;
+    const max = available(id);
     const q = Math.max(0, Math.min(max, Math.floor(qty) || 0));
     setCart((c) =>
       q === 0
@@ -126,11 +171,62 @@ export default function BillingPage() {
     );
   };
 
+  const subtotal = total + chargesTotal;
+  const discount = Number(discountInput) || 0;
+  const discountError =
+    discount < 0
+      ? "Discount can't be negative"
+      : discount > subtotal
+        ? "Discount can't be more than the bill amount"
+        : null;
+
+  const resetForm = () => {
+    setCart([]);
+    setCharges([]);
+    setDiscountInput("");
+    setPatient(emptyPatient);
+    setEditing(null);
+    setError(null);
+  };
+
+  /** Loads a bill into the form. Saving then updates that bill instead of creating one. */
+  const startEdit = (bill: Bill) => {
+    if (
+      !editing &&
+      (cart.length > 0 || charges.length > 0) &&
+      !window.confirm("Your current bill hasn't been completed. Discard it and edit the selected bill instead?")
+    )
+      return;
+    const original = new Map<number, number>();
+    const prices = new Map<number, number>();
+    for (const i of bill.items) {
+      if (i.medicineId === null) continue;
+      original.set(i.medicineId, (original.get(i.medicineId) ?? 0) + i.quantity);
+      prices.set(i.medicineId, i.price);
+    }
+    setEditing({ bill, original, prices, kept: bill.items.filter((i) => i.medicineId === null) });
+    setCart([...original].map(([medicineId, quantity]) => ({ medicineId, quantity })));
+    setCharges((bill.charges ?? []).map((c) => ({ ...c, key: ++chargeKey })));
+    setPatient({
+      name: bill.customerName ?? "",
+      age: bill.patientAge != null ? String(bill.patientAge) : "",
+      gender: (bill.patientGender ?? "") as Gender | "",
+      doctor: bill.doctorName ?? "",
+      phone: bill.patientPhone ?? "",
+      address: bill.patientAddress ?? "",
+      paymentMode: bill.paymentMode,
+    });
+    setDiscountInput(bill.discount > 0 ? String(bill.discount) : "");
+    setError(null);
+    setReceipt(null);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
   const checkout = async () => {
     setBusy(true);
     setError(null);
     try {
-      const bill = await createBill({
+      const input = {
         customerName: patient.name.trim() || undefined,
         patientAge: patient.age ? Number(patient.age) : undefined,
         patientGender: patient.gender || undefined,
@@ -138,17 +234,26 @@ export default function BillingPage() {
         patientPhone: patient.phone.trim() || undefined,
         patientAddress: patient.address.trim() || undefined,
         paymentMode: patient.paymentMode,
+        discount: discount > 0 ? Math.round(discount * 100) / 100 : undefined,
         items: lines.map((l) => ({ medicineId: l.medicineId, quantity: l.quantity })),
         charges: charges.map((c) => ({ category: c.category, description: c.description, price: c.price, quantity: c.quantity })),
-      });
+      };
+      if (editing) {
+        const bill = await updateBill(editing.bill.id, input);
+        setBillsVersion((v) => v + 1);
+        setMyRequestsVersion((v) => v + 1);
+        setNotice(`Changes to bill ${formatBillNo(bill.id)} saved.`);
+        resetForm();
+        setReceipt(bill);
+        return;
+      }
+      const bill = await createBill(input);
       // Back to the first page without a search, where the new bill is on top.
       setBillQuery("");
       setBillPage(1);
       setBillsVersion((v) => v + 1);
       setReceipt(bill);
-      setCart([]);
-      setCharges([]);
-      setPatient(emptyPatient);
+      resetForm();
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -181,7 +286,7 @@ export default function BillingPage() {
           </div>
           <ul className="max-h-[32rem] divide-y divide-slate-100 overflow-y-auto">
             {sellable.map((m) => {
-              const left = m.quantity - inCart(m.id);
+              const left = available(m.id) - inCart(m.id);
               return (
                 <li key={m.id} className="flex items-center justify-between gap-4 px-4 py-3">
                   <div className="min-w-0">
@@ -215,9 +320,25 @@ export default function BillingPage() {
 
         {/* Cart */}
         <section className="flex flex-col rounded-2xl border border-slate-200/80 bg-white shadow-sm lg:col-span-2">
-          <header className="border-b border-slate-100 px-4 py-3">
-            <h2 className="font-semibold text-slate-900">Current bill</h2>
-          </header>
+          {editing ? (
+            <header className="flex items-center justify-between gap-3 border-b border-violet-200 bg-violet-50 px-4 py-3">
+              <div>
+                <h2 className="font-semibold text-violet-900">Editing bill {formatBillNo(editing.bill.id)}</h2>
+                <p className="text-xs text-violet-700">Stock moves by the difference when you save</p>
+              </div>
+              <button
+                onClick={resetForm}
+                disabled={busy}
+                className="rounded-lg border border-violet-300 bg-white px-3 py-1.5 text-sm font-medium text-violet-800 hover:bg-violet-100"
+              >
+                Cancel edit
+              </button>
+            </header>
+          ) : (
+            <header className="border-b border-slate-100 px-4 py-3">
+              <h2 className="font-semibold text-slate-900">Current bill</h2>
+            </header>
+          )}
           <div className="grid grid-cols-2 gap-2 p-4">
             <input
               value={patient.name}
@@ -284,7 +405,7 @@ export default function BillingPage() {
                   <div className="min-w-0">
                     <p className="truncate text-sm font-medium text-slate-900">{l.medicine.name}</p>
                     <p className="text-xs text-slate-500">
-                      <span className="font-mono">{l.medicine.batchNo}</span> · {formatPrice(l.medicine.price)} each
+                      <span className="font-mono">{l.medicine.batchNo}</span> · {formatPrice(l.price)} each
                     </p>
                   </div>
                   <button
@@ -307,14 +428,14 @@ export default function BillingPage() {
                     <input
                       type="number"
                       min={1}
-                      max={l.medicine.quantity}
+                      max={available(l.medicineId)}
                       value={l.quantity}
                       onChange={(e) => setQty(l.medicineId, Number(e.target.value))}
                       className="w-14 border-x border-slate-300 py-1 text-center text-sm tabular-nums outline-none"
                     />
                     <button
                       onClick={() => setQty(l.medicineId, l.quantity + 1)}
-                      disabled={l.quantity >= l.medicine.quantity}
+                      disabled={l.quantity >= available(l.medicineId)}
                       className="px-2.5 py-1 text-slate-600 hover:bg-slate-50 disabled:text-slate-300"
                       aria-label="Increase quantity"
                     >
@@ -322,6 +443,20 @@ export default function BillingPage() {
                     </button>
                   </div>
                   <span className="text-sm font-medium tabular-nums text-slate-900">{formatPrice(l.amount)}</span>
+                </div>
+              </li>
+            ))}
+            {editing?.kept.map((i, idx) => (
+              <li key={`kept${idx}`} className="px-4 py-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium text-slate-900">{i.name}</p>
+                    <p className="text-xs text-slate-500">
+                      <span className="font-mono">{i.batchNo}</span> · {i.quantity} × {formatPrice(i.price)} · batch deleted,
+                      can&apos;t be changed
+                    </p>
+                  </div>
+                  <span className="text-sm font-medium tabular-nums text-slate-900">{formatPrice(i.price * i.quantity)}</span>
                 </div>
               </li>
             ))}
@@ -366,26 +501,58 @@ export default function BillingPage() {
                 </div>
               </li>
             ))}
-            {lines.length === 0 && charges.length === 0 && (
+            {lines.length === 0 && charges.length === 0 && !editing?.kept.length && (
               <li className="px-4 py-10 text-center text-sm text-slate-500">
                 Add medicines from the list, or consultation, lab and hospital charges below
               </li>
             )}
           </ul>
           <div className="space-y-3 p-4">
+            <label className="flex items-center justify-between gap-3">
+              <span className="text-sm text-slate-600">
+                Discount (₹) <span className="text-xs text-slate-400">optional</span>
+              </span>
+              <input
+                type="number"
+                min={0}
+                step="0.01"
+                inputMode="decimal"
+                value={discountInput}
+                onChange={(e) => setDiscountInput(e.target.value)}
+                placeholder="0"
+                className={`w-28 rounded-md border px-2 py-1 text-right text-sm tabular-nums outline-none focus:ring-2 focus:ring-brand-500 ${
+                  discountError ? "border-red-400" : "border-slate-300"
+                }`}
+              />
+            </label>
+            {discountError && <p className="text-xs text-red-600">{discountError}</p>}
+            {discount > 0 && !discountError && (
+              <div className="space-y-1 text-sm text-slate-600">
+                <div className="flex justify-between">
+                  <span>Subtotal</span>
+                  <span className="tabular-nums">{formatPrice(subtotal)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span>Discount</span>
+                  <span className="tabular-nums text-emerald-700">−{formatPrice(discount)}</span>
+                </div>
+              </div>
+            )}
             <div className="flex items-center justify-between">
               <span className="text-sm text-slate-600">
                 Total ({units} units{charges.length ? `, ${charges.length} charge${charges.length === 1 ? "" : "s"}` : ""})
               </span>
-              <span className="text-xl font-semibold tabular-nums text-slate-900">{formatPrice(total + chargesTotal)}</span>
+              <span className="text-xl font-semibold tabular-nums text-slate-900">
+                {formatPrice(discountError ? subtotal : subtotal - discount)}
+              </span>
             </div>
             {error && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
             <button
               onClick={checkout}
-              disabled={busy || (lines.length === 0 && charges.length === 0)}
+              disabled={busy || (lines.length === 0 && charges.length === 0 && !editing?.kept.length) || discountError !== null}
               className="w-full rounded-lg bg-linear-to-b from-brand-500 to-brand-600 shadow-md shadow-brand-600/25 px-4 py-2.5 text-sm font-medium text-white hover:from-brand-600 hover:to-brand-700 disabled:opacity-50"
             >
-              {busy ? "Completing…" : "Complete bill"}
+              {editing ? (busy ? "Saving…" : "Save changes") : busy ? "Completing…" : "Complete bill"}
             </button>
           </div>
         </section>
@@ -434,7 +601,14 @@ export default function BillingPage() {
             <tbody className="divide-y divide-slate-100">
               {bills?.items.map((b) => (
                 <tr key={b.id} className="hover:bg-slate-50">
-                  <td className="whitespace-nowrap px-4 py-3 font-mono text-xs text-slate-700">{formatBillNo(b.id)}</td>
+                  <td className="whitespace-nowrap px-4 py-3 font-mono text-xs text-slate-700">
+                    {formatBillNo(b.id)}
+                    {b.editCount > 0 && (
+                      <span className="ml-1.5 rounded-full bg-violet-50 px-1.5 py-0.5 font-sans text-[11px] font-medium text-violet-700 ring-1 ring-inset ring-violet-600/20">
+                        Edited
+                      </span>
+                    )}
+                  </td>
                   <td className="whitespace-nowrap px-4 py-3 text-slate-600">{new Date(b.createdAt).toLocaleString("en-IN")}</td>
                   <td className="whitespace-nowrap px-4 py-3 text-slate-700">{b.customerName ?? "—"}</td>
                   <td className="px-4 py-3 text-right tabular-nums text-slate-700">{b.items.length + (b.charges?.length ?? 0)}</td>
@@ -448,6 +622,14 @@ export default function BillingPage() {
                     >
                       View
                     </button>
+                    <EditAction
+                      bill={b}
+                      direct={editsDirectly}
+                      request={myRequests.get(b.id)}
+                      isEditing={editing?.bill.id === b.id}
+                      onEdit={() => startEdit(b)}
+                      onRequest={() => setRequesting(b)}
+                    />
                     {canDelete && (
                       <button
                         onClick={() => setDeleting(b)}
@@ -481,6 +663,18 @@ export default function BillingPage() {
 
       {receipt && <Receipt bill={receipt} onClose={() => setReceipt(null)} />}
 
+      {requesting && (
+        <RequestEditDialog
+          bill={requesting}
+          onCancel={() => setRequesting(null)}
+          onSent={(r) => {
+            setMyRequests((m) => new Map(m).set(r.billId, r));
+            setNotice(`Edit request for ${formatBillNo(r.billId)} sent to the admins. You'll be notified when they decide.`);
+            setRequesting(null);
+          }}
+        />
+      )}
+
       {deleting && (
         <DeleteBillDialog
           bill={deleting}
@@ -489,6 +683,7 @@ export default function BillingPage() {
             const result = await deleteBill(deleting.id, restock);
             setBillsVersion((v) => v + 1);
             if (receipt?.id === deleting.id) setReceipt(null);
+            if (editing?.bill.id === deleting.id) resetForm();
             setNotice(
               `Bill ${formatBillNo(deleting.id)} deleted.` +
                 (restock
@@ -501,6 +696,184 @@ export default function BillingPage() {
             setDeleting(null);
           }}
         />
+      )}
+    </div>
+  );
+}
+
+/** The edit action on a bill row: direct for admins and developers, request-based otherwise. */
+function EditAction({
+  bill,
+  direct,
+  request,
+  isEditing,
+  onEdit,
+  onRequest,
+}: {
+  bill: Bill;
+  direct: boolean;
+  request: EditRequest | undefined;
+  isEditing: boolean;
+  onEdit: () => void;
+  onRequest: () => void;
+}) {
+  const button = "ml-1 rounded-md px-2 py-1 text-sm font-medium";
+  if (isEditing) return <span className={`${button} text-violet-700`}>Editing…</span>;
+  if (direct) {
+    return (
+      <button onClick={onEdit} className={`${button} text-violet-700 hover:bg-violet-50`}>
+        Edit
+      </button>
+    );
+  }
+  if (request?.status === "pending") {
+    return (
+      <span className={`${button} inline-block text-amber-700`} title={`Requested ${timeAgo(request.createdAt)}: ${request.reason}`}>
+        Edit requested
+      </span>
+    );
+  }
+  if (request?.status === "approved") {
+    return (
+      <button
+        onClick={onEdit}
+        title={`Approved by ${request.decidedByName}${request.expiresAt ? `; usable until ${timeAgo(request.expiresAt)}` : ""}`}
+        className={`${button} bg-emerald-50 text-emerald-700 hover:bg-emerald-100`}
+      >
+        Edit bill
+      </button>
+    );
+  }
+  return (
+    <>
+      {request?.status === "rejected" && (
+        <span
+          className="ml-1 text-xs font-medium text-red-600"
+          title={`Rejected by ${request.decidedByName}${request.decisionNote ? `: ${request.decisionNote}` : ""}`}
+        >
+          Rejected
+        </span>
+      )}
+      <button onClick={onRequest} className={`${button} text-slate-700 hover:bg-slate-100`} aria-label={`Request to edit ${formatBillNo(bill.id)}`}>
+        Request edit
+      </button>
+    </>
+  );
+}
+
+/** Asks the admins and developers for permission to edit a bill. */
+function RequestEditDialog({
+  bill,
+  onCancel,
+  onSent,
+}: {
+  bill: Bill;
+  onCancel: () => void;
+  onSent: (r: EditRequest) => void;
+}) {
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const send = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      onSent(await editRequestsApi.create(bill.id, reason.trim()));
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true">
+      <div className="absolute inset-0 bg-slate-900/50 backdrop-blur-sm" onClick={busy ? undefined : onCancel} />
+      <div className="relative w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
+        <h2 className="text-lg font-semibold text-slate-900">Request to edit {formatBillNo(bill.id)}</h2>
+        <p className="mt-1 text-sm text-slate-600">
+          {bill.customerName ? `${bill.customerName} · ` : ""}
+          {formatPrice(bill.total)}. An admin or developer will approve or reject it; once approved you can edit the
+          bill once within 24 hours.
+        </p>
+        <label className="mt-4 block text-sm font-medium text-slate-700" htmlFor="edit-reason">
+          What needs to change?
+        </label>
+        <textarea
+          id="edit-reason"
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          maxLength={500}
+          rows={3}
+          placeholder="e.g. Wrong quantity of Paracetamol, should be 1 strip"
+          className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-brand-500"
+        />
+        {error && <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+        <div className="mt-5 flex justify-end gap-3">
+          <button
+            onClick={onCancel}
+            disabled={busy}
+            className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+          >
+            Cancel
+          </button>
+          <button
+            onClick={send}
+            disabled={busy || !reason.trim()}
+            className="rounded-lg bg-linear-to-b from-brand-500 to-brand-600 px-4 py-2 text-sm font-medium text-white shadow-md shadow-brand-600/25 hover:from-brand-600 hover:to-brand-700 disabled:opacity-50"
+          >
+            {busy ? "Sending…" : "Send request"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Earlier versions of an edited bill, shown in the bill viewer. */
+function EditHistory({ bill }: { bill: Bill }) {
+  const [open, setOpen] = useState(false);
+  const [revisions, setRevisions] = useState<BillRevision[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const toggle = () => {
+    setOpen((o) => !o);
+    if (revisions === null) billsApi.revisions(bill.id).then(setRevisions, (e) => setError((e as Error).message));
+  };
+
+  return (
+    <div className="relative">
+      <button
+        onClick={toggle}
+        aria-expanded={open}
+        className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-violet-200 bg-violet-50 px-3 text-sm font-medium text-violet-800 hover:bg-violet-100"
+      >
+        Edited {bill.editCount}× · History
+      </button>
+      {open && (
+        <>
+          <div className="fixed inset-0 z-10" onClick={() => setOpen(false)} />
+          <div className="absolute right-0 z-20 mt-2 w-80 rounded-2xl border border-slate-200/80 bg-white p-3 shadow-lg">
+            <p className="px-1 pb-2 text-xs font-semibold uppercase tracking-wider text-slate-400">Edit history</p>
+            {error && <p className="text-sm text-red-700">{error}</p>}
+            {revisions === null && !error && <p className="px-1 text-sm text-slate-400">Loading…</p>}
+            <ul className="max-h-72 divide-y divide-slate-100 overflow-y-auto">
+              {revisions?.map((r) => (
+                <li key={r.id} className="px-1 py-2 text-sm">
+                  <p className="font-medium text-slate-900">
+                    Edit {r.revision} · {r.editedByName}
+                  </p>
+                  <p className="text-xs text-slate-500">
+                    {timeAgo(r.createdAt)} · {formatPrice(r.totalBefore)} → {formatPrice(r.totalAfter)}
+                  </p>
+                  <p className="text-xs text-slate-500">
+                    Before: {r.snapshot.items.map((i) => `${i.name} × ${i.quantity}`).join(", ") || "no medicines"}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </>
       )}
     </div>
   );
@@ -753,6 +1126,8 @@ function Receipt({ bill, onClose }: { bill: Bill; onClose: () => void }) {
           </p>
         </div>
 
+        {bill.editCount > 0 && <EditHistory bill={bill} />}
+
         <div className="hidden items-center overflow-hidden rounded-lg border border-slate-300 bg-white shadow-sm md:flex">
           <button onClick={() => changeZoom(-0.1)} disabled={zoom <= 0.3} aria-label="Zoom out" className={iconBtn}>
             <Icon d="M5 12h14" className="h-4 w-4" />
@@ -914,6 +1289,22 @@ function Receipt({ bill, onClose }: { bill: Bill; onClose: () => void }) {
                       <td className={`${cell} text-right tabular-nums`}>{money(c.price * c.quantity)}</td>
                     </tr>
                   ))}
+                  {bill.discount > 0 && (
+                    <>
+                      <tr>
+                        <td className={`${cell} text-right`} colSpan={6}>
+                          Subtotal
+                        </td>
+                        <td className={`${cell} text-right tabular-nums`}>{money(bill.total + bill.discount)}</td>
+                      </tr>
+                      <tr>
+                        <td className={`${cell} text-right`} colSpan={6}>
+                          Discount
+                        </td>
+                        <td className={`${cell} text-right tabular-nums`}>-{money(bill.discount)}</td>
+                      </tr>
+                    </>
+                  )}
                   <tr className="font-bold">
                     <td className={`${cell} text-right`} colSpan={6}>
                       Total

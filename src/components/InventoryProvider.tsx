@@ -13,6 +13,8 @@ type InventoryContextValue = {
   deleteMedicine: (id: number) => Promise<void>;
   /** Saves the bill; the backend deducts the sold quantities from stock. */
   createBill: (input: BillInput) => Promise<Bill>;
+  /** Saves changes to a bill; the backend moves stock by the difference. */
+  updateBill: (id: number, input: BillInput) => Promise<Bill>;
   /** Deletes a bill; with restock the backend puts the sold quantities back into stock. */
   deleteBill: (id: number, restock: boolean) => Promise<BillDeleteResult>;
 };
@@ -60,6 +62,11 @@ export function InventoryProvider({ children }: { children: React.ReactNode }) {
       createBill: async (input) => {
         const bill = await billsApi.create(input);
         // Re-fetch rather than subtract locally so other counters' sales are reflected too.
+        setMedicines(await medicinesApi.list());
+        return bill;
+      },
+      updateBill: async (id, input) => {
+        const bill = await billsApi.update(id, input);
         setMedicines(await medicinesApi.list());
         return bill;
       },
