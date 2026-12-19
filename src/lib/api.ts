@@ -1,9 +1,11 @@
 import { LoginInput, RegisterInput, User, UserCreateInput, UserUpdateInput } from "@/lib/auth";
 import { LabReport, LabReportInput } from "@/lib/labTests";
+import { AppNotification, BillRevision, EditRequest, EditRequestStatus } from "@/lib/notifications";
 import {
   Bill,
   BillDeleteResult,
   BillInput,
+  DailyReport,
   Medicine,
   MedicineInput,
   Paged,
@@ -73,9 +75,41 @@ export const billsApi = {
     request<Paged<Bill>>(`/api/bills?${new URLSearchParams({ q, page: String(page) })}`),
   create: (input: BillInput) =>
     request<Bill>("/api/bills", { method: "POST", body: JSON.stringify(input) }),
+  /** Admins and developers, or the holder of an approved edit request for this bill. */
+  update: (id: number, input: BillInput) =>
+    request<Bill>(`/api/bills/${id}`, { method: "PUT", body: JSON.stringify(input) }),
+  revisions: (id: number) => request<BillRevision[]>(`/api/bills/${id}/revisions`),
   /** Admins and developers only. restock=true returns the sold units to stock. */
   remove: (id: number, restock: boolean) =>
     request<BillDeleteResult>(`/api/bills/${id}?restock=${restock}`, { method: "DELETE" }),
+};
+
+/** Requests to edit a bill. Admins and developers see all; everyone else sees their own. */
+export const editRequestsApi = {
+  list: (status?: EditRequestStatus) =>
+    request<EditRequest[]>(`/api/bill-edit-requests${status ? `?status=${status}` : ""}`),
+  create: (billId: number, reason: string) =>
+    request<EditRequest>("/api/bill-edit-requests", { method: "POST", body: JSON.stringify({ billId, reason }) }),
+  /** Admins and developers only. */
+  decide: (id: number, approve: boolean, note: string) =>
+    request<EditRequest>(`/api/bill-edit-requests/${id}/${approve ? "approve" : "reject"}`, {
+      method: "POST",
+      body: JSON.stringify({ note: note.trim() || null }),
+    }),
+};
+
+export const notificationsApi = {
+  list: () => request<{ items: AppNotification[]; unread: number }>("/api/notifications", undefined, true),
+  read: (id: number) => request<AppNotification>(`/api/notifications/${id}/read`, { method: "POST" }),
+  readAll: () => request<void>("/api/notifications/read-all", { method: "POST" }),
+};
+
+/** The live notifications socket; signs in with the same session cookie as the API. */
+export const notificationsSocketUrl = () => `${API_URL.replace(/^http/, "ws")}/api/notifications/ws`;
+
+/** Admins and developers only. */
+export const reportsApi = {
+  daily: (date: string) => request<DailyReport>(`/api/reports/daily?${new URLSearchParams({ date })}`),
 };
 
 /** Admins and developers only. */

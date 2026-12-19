@@ -5,10 +5,19 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import { useCurrentUser, useAuth } from "@/components/AuthProvider";
+import { BELL, useNotifications } from "@/components/NotificationsProvider";
 import FullscreenToggle from "@/components/FullscreenToggle";
 import { Permission, can, canManageUsers, loginId, roleLabel } from "@/lib/auth";
 
-const nav: { href: string; label: string; icon: string; managersOnly?: boolean; permission?: Permission }[] = [
+const nav: {
+  href: string;
+  label: string;
+  icon: string;
+  managersOnly?: boolean;
+  permission?: Permission;
+  /** Shows the unread notification count. */
+  badge?: boolean;
+}[] = [
   {
     href: "/",
     label: "Dashboard",
@@ -37,6 +46,12 @@ const nav: { href: string; label: string; icon: string; managersOnly?: boolean; 
     label: "Lab Reports",
     permission: "lab",
     icon: "M9 3h6M10 3v6l-5 9a2 2 0 001.8 3h10.4a2 2 0 001.8-3l-5-9V3M7.5 15h9",
+  },
+  {
+    href: "/notifications",
+    label: "Notifications",
+    icon: BELL,
+    badge: true,
   },
   {
     href: "/users",
@@ -74,6 +89,7 @@ export default function Sidebar() {
   const [open, setOpen] = useState(false);
   const me = useCurrentUser();
   const { logout } = useAuth();
+  const { unread } = useNotifications();
   const items = nav.filter(
     (item) => (!item.managersOnly || canManageUsers(me)) && (!item.permission || can(me, item.permission)),
   );
@@ -101,7 +117,17 @@ export default function Sidebar() {
             }`}
           >
             <Icon d={item.icon} />
-            {item.label}
+            <span className="flex-1">{item.label}</span>
+            {item.badge && unread > 0 && (
+              <span
+                className={`min-w-5 rounded-full px-1.5 py-0.5 text-center text-[11px] font-semibold tabular-nums ${
+                  active ? "bg-white text-brand-700" : "bg-red-500 text-white"
+                }`}
+                aria-label={`${unread} unread`}
+              >
+                {unread > 99 ? "99+" : unread}
+              </span>
+            )}
           </Link>
         );
       })}

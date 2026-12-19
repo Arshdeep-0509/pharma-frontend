@@ -4,6 +4,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { useAuth } from "@/components/AuthProvider";
 import { InventoryProvider } from "@/components/InventoryProvider";
+import { NotificationsProvider } from "@/components/NotificationsProvider";
 import Sidebar from "@/components/Sidebar";
 import { Permission, User, can, canManageUsers } from "@/lib/auth";
 
@@ -46,13 +47,13 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <>
+    <NotificationsProvider>
       <Sidebar />
       <main className="lg:pl-64">
         <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
           <InventoryProvider>{children}</InventoryProvider>
         </div>
       </main>
-    </>
+    </NotificationsProvider>
   );
 }
