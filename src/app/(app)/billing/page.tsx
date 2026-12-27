@@ -8,12 +8,14 @@ import BillChargesPanel from "@/components/BillChargesPanel";
 import { useInventory } from "@/components/InventoryProvider";
 import { useNotifications } from "@/components/NotificationsProvider";
 import Pagination from "@/components/Pagination";
+import PatientMatches from "@/components/PatientMatches";
 import { Icon } from "@/components/Sidebar";
 import { billsApi, editRequestsApi } from "@/lib/api";
 import { canDeleteBills, canManageUsers } from "@/lib/auth";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
 import { downloadBillCsv, downloadBillPdf } from "@/lib/billExport";
 import { business } from "@/lib/business";
+import { formatPatientId, normalizePhone } from "@/lib/patients";
 import { BillRevision, EditRequest, timeAgo } from "@/lib/notifications";
 import {
   Bill,
@@ -222,7 +224,17 @@ export default function BillingPage() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
+  // Bills from before phone numbers were required can still be edited without one.
+  const phoneOptional = !!editing && !editing.bill.patientPhone;
+
   const checkout = async () => {
+    const phone = patient.phone.trim();
+    if (phone || !phoneOptional) {
+      if (!patient.name.trim()) return setError("Enter the patient's name");
+      if (!phone) return setError("Enter the patient's phone number");
+      if (phone !== editing?.bill.patientPhone && !normalizePhone(phone))
+        return setError("Enter a valid 10-digit mobile number");
+    }
     setBusy(true);
     setError(null);
     try {
@@ -343,9 +355,29 @@ export default function BillingPage() {
             <input
               value={patient.name}
               onChange={(e) => setP({ name: e.target.value })}
-              placeholder="Patient name"
+              placeholder="Patient name *"
+              aria-label="Patient name"
+              maxLength={200}
               className={`col-span-2 ${field}`}
             />
+            <div className="col-span-2">
+              <input
+                value={patient.phone}
+                onChange={(e) => setP({ phone: e.target.value })}
+                placeholder={phoneOptional ? "Phone number" : "Phone number *"}
+                aria-label="Phone number"
+                inputMode="tel"
+                maxLength={20}
+                className={field}
+              />
+              <PatientMatches
+                phone={patient.phone}
+                name={patient.name}
+                onPick={(p) =>
+                  setP({ name: p.name, age: p.age != null ? String(p.age) : patient.age, gender: p.gender ?? patient.gender })
+                }
+              />
+            </div>
             <input
               type="number"
               min={0}
@@ -385,17 +417,10 @@ export default function BillingPage() {
               ))}
             </select>
             <input
-              value={patient.phone}
-              onChange={(e) => setP({ phone: e.target.value })}
-              placeholder="Phone number"
-              inputMode="tel"
-              className={field}
-            />
-            <input
               value={patient.address}
               onChange={(e) => setP({ address: e.target.value })}
               placeholder="Address"
-              className={field}
+              className={`col-span-2 ${field}`}
             />
           </div>
           <ul className="flex-1 divide-y divide-slate-100 border-y border-slate-100">
@@ -571,7 +596,7 @@ export default function BillingPage() {
               setBillPage(1);
             }}
             aria-label="Search bills"
-            placeholder="Search by bill no., patient, phone or doctor"
+            placeholder="Search by bill no., patient, patient ID, phone or doctor"
             className={`${field} sm:max-w-sm`}
           />
         </header>
@@ -610,7 +635,10 @@ export default function BillingPage() {
                     )}
                   </td>
                   <td className="whitespace-nowrap px-4 py-3 text-slate-600">{new Date(b.createdAt).toLocaleString("en-IN")}</td>
-                  <td className="whitespace-nowrap px-4 py-3 text-slate-700">{b.customerName ?? "—"}</td>
+                  <td className="whitespace-nowrap px-4 py-3 text-slate-700">
+                    {b.customerName ?? "—"}
+                    {b.patientId && <span className="block font-mono text-xs text-slate-500">{formatPatientId(b.patientId)}</span>}
+                  </td>
                   <td className="px-4 py-3 text-right tabular-nums text-slate-700">{b.items.length + (b.charges?.length ?? 0)}</td>
                   <td className="whitespace-nowrap px-4 py-3 text-right font-medium tabular-nums text-slate-900">
                     {formatPrice(b.total)}
@@ -1241,6 +1269,11 @@ function Receipt({ bill, onClose }: { bill: Bill; onClose: () => void }) {
                 {bill.patientPhone && (
                   <p>
                     <span className="font-semibold">Phone:</span> {bill.patientPhone}
+                  </p>
+                )}
+                {bill.patientId && (
+                  <p>
+                    <span className="font-semibold">Patient ID:</span> {formatPatientId(bill.patientId)}
                   </p>
                 )}
                 <p className="col-start-2">

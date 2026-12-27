@@ -2,19 +2,20 @@ export type Role = "developer" | "admin" | "staff_nurse" | "physiotherapist";
 /** Roles whose page access is set per person with the switches; admins and developers see everything. */
 export type StaffRole = "staff_nurse" | "physiotherapist";
 export const STAFF_ROLES: StaffRole[] = ["staff_nurse", "physiotherapist"];
-export type Permission = "stock" | "billing" | "lab";
+export type Permission = "stock" | "billing" | "lab" | "physio";
 
 /** Page access switches, as stored on the account. */
-export type Access = { canStock: boolean; canBilling: boolean; canLab: boolean };
+export type Access = { canStock: boolean; canBilling: boolean; canLab: boolean; canPhysio: boolean };
 export const ACCESS_FIELDS: { key: keyof Access; label: string }[] = [
   { key: "canStock", label: "Stock" },
   { key: "canBilling", label: "Billing" },
   { key: "canLab", label: "Lab Reports" },
+  { key: "canPhysio", label: "Physiotherapy" },
 ];
 /** What a new account of each staff role starts with (mirrors ROLE_DEFAULTS in the backend). */
 export const ROLE_DEFAULTS: Record<StaffRole, Access> = {
-  staff_nurse: { canStock: true, canBilling: true, canLab: true },
-  physiotherapist: { canStock: false, canBilling: false, canLab: false },
+  staff_nurse: { canStock: true, canBilling: true, canLab: true, canPhysio: false },
+  physiotherapist: { canStock: false, canBilling: false, canLab: false, canPhysio: true },
 };
 
 export type User = Access & {
@@ -62,6 +63,7 @@ export function can(u: User, permission: Permission): boolean {
   if (u.role === "developer" || u.role === "admin") return true;
   if (permission === "stock") return u.canStock;
   if (permission === "billing") return u.canBilling;
+  if (permission === "physio") return u.canPhysio;
   return u.canLab;
 }
 
@@ -73,6 +75,9 @@ export const canManageUsers = (u: User) => u.role === "developer" || u.role === 
 
 /** Bill deletion is limited to admins and developers (enforced by the API too). */
 export const canDeleteBills = (u: User) => u.role === "developer" || u.role === "admin";
+
+/** Editing or deleting physiotherapy patients and slots is limited to admins and developers (enforced by the API too). */
+export const canManagePhysio = (u: User) => u.role === "developer" || u.role === "admin";
 
 /** Deleting medicines from stock is limited to admins and developers (enforced by the API too). */
 export const canDeleteMedicines = (u: User) => u.role === "developer" || u.role === "admin";

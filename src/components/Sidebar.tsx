@@ -48,6 +48,12 @@ const nav: {
     icon: "M9 3h6M10 3v6l-5 9a2 2 0 001.8 3h10.4a2 2 0 001.8-3l-5-9V3M7.5 15h9",
   },
   {
+    href: "/physiotherapy",
+    label: "Physiotherapy",
+    permission: "physio",
+    icon: "M12 6a2 2 0 100-4 2 2 0 000 4zM4 9l8 1 8-1M12 10v5M12 15l-4 6M12 15l4 6",
+  },
+  {
     href: "/notifications",
     label: "Notifications",
     icon: BELL,

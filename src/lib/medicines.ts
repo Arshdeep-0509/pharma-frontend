@@ -78,6 +78,8 @@ export type Bill = {
   id: number;
   customerName: string | null;
   patientAge: number | null;
+  /** The hospital-wide patient; null on bills without a phone number. */
+  patientId?: number | null;
   patientGender: Gender | null;
   doctorName: string | null;
   patientPhone: string | null;
