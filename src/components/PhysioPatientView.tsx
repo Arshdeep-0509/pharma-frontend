@@ -17,7 +17,7 @@ import {
   useSlotDraft,
 } from "@/components/PhysioForms";
 import { physioApi } from "@/lib/api";
-import { canDeletePhysio } from "@/lib/auth";
+import { canManagePhysio } from "@/lib/auth";
 import { genderLabel } from "@/lib/labTests";
 import { formatDate, formatPrice } from "@/lib/medicines";
 import { PhysioPatient, PhysioSession, PhysioSlot, SessionStatus, formatPatientId } from "@/lib/patients";
@@ -40,7 +40,7 @@ export default function PhysioPatientView() {
 
 function PatientView({ id }: { id: number }) {
   const router = useRouter();
-  const canDelete = canDeletePhysio(useCurrentUser());
+  const canManage = canManagePhysio(useCurrentUser());
   const [patient, setPatient] = useState<PhysioPatient | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState<"patient" | "slot" | null>(null);
@@ -121,10 +121,12 @@ function PatientView({ id }: { id: number }) {
                   </p>
                 </div>
                 <div>
-                  <button onClick={() => setForm("patient")} className={linkButton}>
-                    Edit details
-                  </button>
-                  {canDelete && patient.slots.length === 0 && (
+                  {canManage && (
+                    <button onClick={() => setForm("patient")} className={linkButton}>
+                      Edit details
+                    </button>
+                  )}
+                  {canManage && patient.slots.length === 0 && (
                     <button onClick={removePatient} className={deleteButton}>
                       Delete patient
                     </button>
@@ -158,7 +160,8 @@ function PatientView({ id }: { id: number }) {
                   latest={i === patient.slots.length - 1}
                   patientId={patient.id}
                   onSaved={setPatient}
-                  onDelete={canDelete ? () => removeSlot(slot, i + 1) : undefined}
+                  canEdit={canManage}
+                  onDelete={canManage ? () => removeSlot(slot, i + 1) : undefined}
                 />
               ))
               .reverse()}
@@ -237,6 +240,7 @@ function SlotCard({
   latest,
   patientId,
   onSaved,
+  canEdit,
   onDelete,
 }: {
   slot: PhysioSlot;
@@ -244,6 +248,7 @@ function SlotCard({
   latest: boolean;
   patientId: number;
   onSaved: (p: PhysioPatient) => void;
+  canEdit: boolean;
   onDelete?: () => void;
 }) {
   const [open, setOpen] = useState(latest);
@@ -300,9 +305,11 @@ function SlotCard({
               <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
                 <p className="text-xs text-slate-500">Added by {slot.createdByName}</p>
                 <div>
-                  <button onClick={() => setEditing(true)} className={linkButton}>
-                    Edit slot
-                  </button>
+                  {canEdit && (
+                    <button onClick={() => setEditing(true)} className={linkButton}>
+                      Edit slot
+                    </button>
+                  )}
                   {onDelete && (
                     <button onClick={onDelete} className={deleteButton}>
                       Delete slot

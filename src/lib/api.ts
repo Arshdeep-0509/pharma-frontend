@@ -158,9 +158,11 @@ export const physioApi = {
   /** Someone already registered with this phone and name keeps their patient ID. */
   create: (input: PatientInput & { slot: PhysioSlotInput }) =>
     request<PhysioPatient>("/api/physio/patients", post(input)),
+  /** Admins and developers only. */
   update: (id: number, input: PatientInput) => request<PhysioPatient>(`/api/physio/patients/${id}`, put(input)),
   addSlot: (id: number, input: PhysioSlotInput) =>
     request<PhysioPatient>(`/api/physio/patients/${id}/slots`, post(input)),
+  /** Admins and developers only. */
   updateSlot: (id: number, input: PhysioSlotInput) => request<PhysioPatient>(`/api/physio/slots/${id}`, put(input)),
   updateSession: (id: number, input: PhysioSessionInput) =>
     request<PhysioPatient>(`/api/physio/sessions/${id}`, put(input)),

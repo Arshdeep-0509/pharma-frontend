@@ -76,8 +76,8 @@ export const canManageUsers = (u: User) => u.role === "developer" || u.role === 
 /** Bill deletion is limited to admins and developers (enforced by the API too). */
 export const canDeleteBills = (u: User) => u.role === "developer" || u.role === "admin";
 
-/** Deleting physiotherapy slots and patients is limited to admins and developers (enforced by the API too). */
-export const canDeletePhysio = (u: User) => u.role === "developer" || u.role === "admin";
+/** Editing or deleting physiotherapy patients and slots is limited to admins and developers (enforced by the API too). */
+export const canManagePhysio = (u: User) => u.role === "developer" || u.role === "admin";
 
 /** Deleting medicines from stock is limited to admins and developers (enforced by the API too). */
 export const canDeleteMedicines = (u: User) => u.role === "developer" || u.role === "admin";
