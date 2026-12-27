@@ -72,9 +72,9 @@ const scopeText: Partial<Record<Role, string>> = {
 };
 
 const ACCESS_HELP =
-  "Which pages a staff nurse or physiotherapist can open. A new role starts with its defaults: staff nurses all on, physiotherapists all off. Admins and developers always have every page.";
+  "Which pages a staff nurse or physiotherapist can open. A new role starts with its defaults: staff nurses have everything except Physiotherapy, physiotherapists only Physiotherapy. Admins and developers always have every page.";
 
-/** Stock / Billing / Lab Reports switches for one account. */
+/** Stock / Billing / Lab Reports / Physiotherapy switches for one account. */
 function AccessSwitches({
   value,
   onChange,

@@ -17,6 +17,7 @@ const guards: { prefix: string; allowed: (u: User) => boolean }[] = [
       ["/stock", "stock"],
       ["/billing", "billing"],
       ["/lab-reports", "lab"],
+      ["/physiotherapy", "physio"],
     ] as [string, Permission][]
   ).map(([prefix, permission]) => ({ prefix, allowed: (u: User) => can(u, permission) })),
 ];

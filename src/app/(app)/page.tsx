@@ -125,7 +125,7 @@ export default function DashboardPage() {
   }, [medicines]);
 
   // The stock overview is only for people with stock access.
-  if (!can(me, "stock")) return <Welcome name={me.fullName} physiotherapist={me.role === "physiotherapist"} />;
+  if (!can(me, "stock")) return <Welcome name={me.fullName} physio={can(me, "physio")} />;
 
   return (
     <div>
@@ -241,7 +241,7 @@ export default function DashboardPage() {
 }
 
 /** Dashboard for people without stock access, e.g. physiotherapists. */
-function Welcome({ name, physiotherapist }: { name: string; physiotherapist: boolean }) {
+function Welcome({ name, physio }: { name: string; physio: boolean }) {
   return (
     <section className="relative overflow-hidden rounded-2xl bg-linear-to-br from-brand-700 via-brand-600 to-brand-500 px-6 py-12 text-white shadow-lg shadow-brand-700/20 sm:px-10">
       <div className="pointer-events-none absolute -right-10 -top-16 h-56 w-56 rounded-full bg-white/10" />
@@ -250,10 +250,16 @@ function Welcome({ name, physiotherapist }: { name: string; physiotherapist: boo
         <div>
           <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Hi, {name}</h1>
           <p className="mt-3 max-w-xl text-base text-brand-100">
-            {physiotherapist
-              ? "The physiotherapy page is under construction."
-              : "Use the menu to open the pages you have access to."}
+            Use the menu to open the pages you have access to.
           </p>
+          {physio && (
+            <Link
+              href="/physiotherapy"
+              className="mt-5 inline-flex rounded-lg bg-white px-4 py-2.5 text-sm font-semibold text-brand-700 shadow hover:bg-brand-50"
+            >
+              Open Physiotherapy
+            </Link>
+          )}
         </div>
         <Image
           src="/logo.webp"

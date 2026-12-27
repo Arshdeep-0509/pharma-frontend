@@ -1,5 +1,13 @@
 import { LoginInput, RegisterInput, User, UserCreateInput, UserUpdateInput } from "@/lib/auth";
 import { LabReport, LabReportInput } from "@/lib/labTests";
+import {
+  PatientInput,
+  PatientMatch,
+  PhysioPatient,
+  PhysioPatientRow,
+  PhysioSessionInput,
+  PhysioSlotInput,
+} from "@/lib/patients";
 import { AppNotification, BillRevision, EditRequest, EditRequestStatus } from "@/lib/notifications";
 import {
   Bill,
@@ -133,6 +141,33 @@ export const labReportsApi = {
     request<LabReport>(`/api/lab-reports/${id}`, { method: "PUT", body: JSON.stringify(input) }),
   /** Admins and developers only. */
   remove: (id: number) => request<void>(`/api/lab-reports/${id}`, { method: "DELETE" }),
+};
+
+export const patientsApi = {
+  /** Everyone registered with this phone number (families share one). Needs the full number. */
+  lookup: (phone: string) => request<PatientMatch[]>(`/api/patients/lookup?${new URLSearchParams({ phone })}`),
+};
+
+const put = (body: unknown): RequestInit => ({ method: "PUT", body: JSON.stringify(body) });
+
+export const physioApi = {
+  /** Newest first; q matches patient ID, name or phone. */
+  list: ({ q, page }: { q: string; page: number }) =>
+    request<Paged<PhysioPatientRow>>(`/api/physio/patients?${new URLSearchParams({ q, page: String(page) })}`),
+  get: (id: number) => request<PhysioPatient>(`/api/physio/patients/${id}`),
+  /** Someone already registered with this phone and name keeps their patient ID. */
+  create: (input: PatientInput & { slot: PhysioSlotInput }) =>
+    request<PhysioPatient>("/api/physio/patients", post(input)),
+  update: (id: number, input: PatientInput) => request<PhysioPatient>(`/api/physio/patients/${id}`, put(input)),
+  addSlot: (id: number, input: PhysioSlotInput) =>
+    request<PhysioPatient>(`/api/physio/patients/${id}/slots`, post(input)),
+  updateSlot: (id: number, input: PhysioSlotInput) => request<PhysioPatient>(`/api/physio/slots/${id}`, put(input)),
+  updateSession: (id: number, input: PhysioSessionInput) =>
+    request<PhysioPatient>(`/api/physio/sessions/${id}`, put(input)),
+  /** Admins and developers only. */
+  removeSlot: (id: number) => request<void>(`/api/physio/slots/${id}`, { method: "DELETE" }),
+  /** Admins and developers only; the patient must have no slots or bills. */
+  remove: (id: number) => request<void>(`/api/physio/patients/${id}`, { method: "DELETE" }),
 };
 
 export const authApi = {

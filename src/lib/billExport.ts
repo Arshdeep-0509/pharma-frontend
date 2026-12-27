@@ -1,3 +1,4 @@
+import { formatPatientId } from "@/lib/patients";
 import { business } from "@/lib/business";
 import { Bill, formatBillNo } from "@/lib/medicines";
 
@@ -46,6 +47,7 @@ export function downloadBillCsv(bill: Bill) {
     ["Bill No", formatBillNo(bill.id)],
     ["Bill Date", d.toLocaleDateString("en-GB")],
     ["Patient Name", bill.customerName],
+    ...(bill.patientId ? [["Patient ID", formatPatientId(bill.patientId)]] : []),
     ["Age/Gender", ageGender],
     ["Doctor Name", bill.doctorName],
     ...(bill.patientPhone ? [["Phone", bill.patientPhone]] : []),
