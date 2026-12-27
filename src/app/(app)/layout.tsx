@@ -11,6 +11,7 @@ import { Permission, User, can, canManageUsers } from "@/lib/auth";
 // Pages that need a page switch (or admin rights). Anyone else is sent back to the dashboard.
 const guards: { prefix: string; allowed: (u: User) => boolean }[] = [
   { prefix: "/stock-history", allowed: canManageUsers },
+  { prefix: "/patients", allowed: canManageUsers },
   { prefix: "/users", allowed: canManageUsers },
   ...(
     [

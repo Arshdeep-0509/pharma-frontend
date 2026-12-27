@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
-import { Field, inputClass } from "@/components/FormField";
+import { Field, FormError, inputClass } from "@/components/FormField";
 import PatientMatches from "@/components/PatientMatches";
 import { Gender } from "@/lib/medicines";
 import { PatientInput, PatientMatch, PhysioSlot, PhysioSlotInput, normalizePhone } from "@/lib/patients";
@@ -12,6 +12,41 @@ export const saveButton =
   "inline-flex items-center justify-center rounded-lg bg-linear-to-b from-brand-500 to-brand-600 px-4 py-2.5 text-sm font-semibold text-white shadow-md shadow-brand-600/25 hover:from-brand-600 hover:to-brand-700 disabled:opacity-60";
 export const cancelButton =
   "rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-60";
+
+/** Runs a save, keeping its busy and error state. */
+export function useSave<T>(onSaved: (saved: T) => void) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const submit = (save: () => Promise<T>) => async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      onSaved(await save());
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { busy, error, submit };
+}
+
+export function FormButtons({ busy, error, onCancel }: { busy: boolean; error: string | null; onCancel: () => void }) {
+  return (
+    <>
+      <FormError message={error} />
+      <div className="flex justify-end gap-3">
+        <button type="button" onClick={onCancel} disabled={busy} className={cancelButton}>
+          Cancel
+        </button>
+        <button disabled={busy} className={saveButton}>
+          {busy ? "Saving…" : "Save"}
+        </button>
+      </div>
+    </>
+  );
+}
 
 export function TextArea({ label, ...props }: React.TextareaHTMLAttributes<HTMLTextAreaElement> & { label: string }) {
   const id = useId();
