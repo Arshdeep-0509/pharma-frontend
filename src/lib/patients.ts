@@ -40,6 +40,20 @@ export type PhysioPatientRow = PatientMatch & {
   sessionsTotal: number;
 };
 
+/** Where a patient was first registered. */
+type Registered = { source: "billing" | "physiotherapy"; createdAt: string };
+/** A line in the hospital-wide patient list (admins and developers). */
+export type PatientRow = PatientMatch & Registered & { billCount: number; slotCount: number };
+export type PatientBill = {
+  id: number;
+  createdAt: string;
+  doctorName: string | null;
+  paymentMode: string;
+  total: number;
+};
+/** Everything recorded for one patient; bills are newest first. */
+export type PatientDetails = PatientMatch & Registered & { bills: PatientBill[]; slots: PhysioSlot[] };
+
 export const formatPatientId = (id: number) => `DPL-${String(id).padStart(5, "0")}`;
 
 /** The 10-digit number, or null if it isn't a valid Indian mobile. Mirrors app/identity.py. */

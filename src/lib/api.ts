@@ -1,8 +1,10 @@
 import { LoginInput, RegisterInput, User, UserCreateInput, UserUpdateInput } from "@/lib/auth";
 import { LabReport, LabReportInput } from "@/lib/labTests";
 import {
+  PatientDetails,
   PatientInput,
   PatientMatch,
+  PatientRow,
   PhysioPatient,
   PhysioPatientRow,
   PhysioSessionInput,
@@ -143,12 +145,19 @@ export const labReportsApi = {
   remove: (id: number) => request<void>(`/api/lab-reports/${id}`, { method: "DELETE" }),
 };
 
+const put = (body: unknown): RequestInit => ({ method: "PUT", body: JSON.stringify(body) });
+
 export const patientsApi = {
+  /** Admins and developers only, as is everything here except lookup. q matches patient ID, name or phone. */
+  list: ({ q, page }: { q: string; page: number }) =>
+    request<Paged<PatientRow>>(`/api/patients?${new URLSearchParams({ q, page: String(page) })}`),
+  get: (id: number) => request<PatientDetails>(`/api/patients/${id}`),
+  update: (id: number, input: PatientInput) => request<PatientDetails>(`/api/patients/${id}`, put(input)),
+  /** The patient must have no slots or bills. */
+  remove: (id: number) => request<void>(`/api/patients/${id}`, { method: "DELETE" }),
   /** Everyone registered with this phone number (families share one). Needs the full number. */
   lookup: (phone: string) => request<PatientMatch[]>(`/api/patients/lookup?${new URLSearchParams({ phone })}`),
 };
-
-const put = (body: unknown): RequestInit => ({ method: "PUT", body: JSON.stringify(body) });
 
 export const physioApi = {
   /** Newest first; q matches patient ID, name or phone. */

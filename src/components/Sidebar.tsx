@@ -54,6 +54,12 @@ const nav: {
     icon: "M12 6a2 2 0 100-4 2 2 0 000 4zM4 9l8 1 8-1M12 10v5M12 15l-4 6M12 15l4 6",
   },
   {
+    href: "/patients",
+    label: "Patients",
+    icon: "M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2M12 11a4 4 0 100-8 4 4 0 000 8z",
+    managersOnly: true,
+  },
+  {
     href: "/notifications",
     label: "Notifications",
     icon: BELL,

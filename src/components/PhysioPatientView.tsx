@@ -6,14 +6,15 @@ import { useEffect, useState } from "react";
 import { useCurrentUser } from "@/components/AuthProvider";
 import { Field, FormError, inputClass } from "@/components/FormField";
 import {
+  FormButtons,
   PatientFields,
   SlotFields,
   TextArea,
-  cancelButton,
   readPatient,
   readSlot,
   saveButton,
   usePatientDraft,
+  useSave,
   useSlotDraft,
 } from "@/components/PhysioForms";
 import { physioApi } from "@/lib/api";
@@ -170,41 +171,6 @@ function PatientView({ id }: { id: number }) {
         </>
       )}
     </div>
-  );
-}
-
-/** Runs a save, keeping its busy and error state. */
-function useSave(onSaved: (p: PhysioPatient) => void) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const submit = (save: () => Promise<PhysioPatient>) => async (e: React.FormEvent) => {
-    e.preventDefault();
-    setBusy(true);
-    setError(null);
-    try {
-      onSaved(await save());
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
-  return { busy, error, submit };
-}
-
-function FormButtons({ busy, error, onCancel }: { busy: boolean; error: string | null; onCancel: () => void }) {
-  return (
-    <>
-      <FormError message={error} />
-      <div className="flex justify-end gap-3">
-        <button type="button" onClick={onCancel} disabled={busy} className={cancelButton}>
-          Cancel
-        </button>
-        <button disabled={busy} className={saveButton}>
-          {busy ? "Saving…" : "Save"}
-        </button>
-      </div>
-    </>
   );
 }
 
